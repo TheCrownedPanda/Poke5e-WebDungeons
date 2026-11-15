@@ -2,6 +2,7 @@
 	// Pokédex, modelled on TheCrownedPanda/Pokemon5e-Tools-Module (templates/pokedex.hbs + scripts/pokedex-app.js):
 	// counts, NEW ENTRY banner, scanner (the opponents of a live battle), search + status filter, tiles; the DM views
 	// any trainer, registers owned Pokémon (one/all) and clears (one/all). Tapping a tile opens the entry in-window.
+	import { untrack } from "svelte"
 	import { game } from "../store.svelte"
 	import { battle } from "../battle.svelte"
 	import { popup } from "../popup.svelte"
@@ -26,9 +27,14 @@
 	const lastKey = () => `table-companion:dex-seen:${game.trainer?.id}`
 	let lastSeen = $state<string[] | null>(null)
 	$effect(() => {
-		void game.trainer?.id
-		try { lastSeen = JSON.parse(localStorage.getItem(lastKey()) ?? "null") } catch { lastSeen = null }
-		if (lastSeen === null) acknowledge()
+		// Only re-runs when the viewed trainer changes; reading/writing lastSeen here must not loop.
+		const id = game.trainer?.id
+		untrack(() => {
+			let stored: string[] | null = null
+			try { stored = JSON.parse(localStorage.getItem(`table-companion:dex-seen:${id}`) ?? "null") } catch { stored = null }
+			if (stored === null) acknowledge()
+			else lastSeen = stored
+		})
 	})
 	let fresh = $derived(lastSeen ? dex.seen.filter((id) => !lastSeen!.includes(id)) : [])
 	function acknowledge() {

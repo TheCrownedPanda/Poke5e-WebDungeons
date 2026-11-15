@@ -86,8 +86,8 @@ export const repo = {
 	},
 
 	/** DM: create a trainer for a player (or an NPC when ownerId is null). */
-	async createTrainer(campaignId: string, ownerId: string | null, name: string): Promise<string> {
-		return must<{ id: string }>(await db.from("campaign_trainers").insert({ campaign_id: campaignId, owner_id: ownerId, name }).select("id").single()).id
+	async createTrainer(campaignId: string, ownerId: string | null, name: string, sheet?: Record<string, unknown>): Promise<string> {
+		return must<{ id: string }>(await db.from("campaign_trainers").insert({ campaign_id: campaignId, owner_id: ownerId, name, ...(sheet ? { sheet } : {}) }).select("id").single()).id
 	},
 
 	async arrange(trainer: Trainer): Promise<void> {

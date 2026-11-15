@@ -10,9 +10,10 @@
 	import { TYPES } from "../tools/generator"
 	import { friendlyError } from "../supabase"
 	import { battle } from "../battle.svelte"
+	import { ARCHETYPES, archetypeSprites } from "../tools/trainerArchetypes"
 
 	let name = $state("")
-	let trainerClass = $state("")
+	let trainerClass = $state("Youngster")
 	let specialty = $state("")
 	let teamSize = $state(3)
 	let minLevel = $state(3)
@@ -23,6 +24,18 @@
 	let participants = $state<string[]>([])
 	let busy = $state(false)
 	let message = $state<string | null>(null)
+	let archetypeId = $state("youngster")
+	let catalog = $state<string[]>([])
+	let spriteIdx = $state(0)
+	$effect(() => { fetch("/assets/trainers/index.json").then((r) => r.json()).then((d) => catalog = d.sprites ?? []).catch(() => {}) })
+	const archetype = $derived(ARCHETYPES.find((a) => a.id === archetypeId))
+	const sprites = $derived(archetype ? archetypeSprites(archetype, catalog, specialty) : [])
+	const sprite = $derived(sprites.length ? sprites[spriteIdx % sprites.length] : null)
+	const pickArchetype = () => {
+		spriteIdx = Math.floor(Math.random() * 1000)
+		trainerClass = archetype?.id === "gym-leader" ? "Gym Leader" : archetype?.id === "elite-four" ? "Elite Four" : archetype?.label.split(" / ")[0] ?? ""
+		if (!archetype?.pickType) specialty = ""
+	}
 
 	const playerTrainers = $derived(dmConsole.trainers.filter((t) => t.owner_id))
 	const maxTeam = $derived(Math.min(6, game.settings.partySize))
@@ -30,8 +43,12 @@
 	const generate = () => {
 		message = null
 		team = buildNpcTeam([...(game.data?.species.values() ?? [])], {
-			name, specialty, teamSize: Math.min(teamSize, maxTeam), minLevel, maxLevel, biome, shinyOdds: game.settings.shinyOdds,
+			name, specialty, teamSize: Math.min(teamSize, maxTeam),
+			minLevel: Math.max(1, minLevel + (archetype?.levelShift ?? 0)), maxLevel: Math.min(20, maxLevel + (archetype?.levelShift ?? 0)),
+			biome, shinyOdds: game.settings.shinyOdds,
+			types: archetype?.pickType ? [] : archetype?.types, signature: archetype?.signature, maxSr: archetype?.maxSr,
 		})
+		if (!name.trim() && archetype) name = archetype.names[Math.floor(Math.random() * archetype.names.length)]
 		if (!team.pokemon.length) message = "No Pokémon fit that type and level range."
 		prize = rollPrizeMoney(team.strongestLevel)
 	}
@@ -41,11 +58,11 @@
 		busy = true
 		const full = [trainerClass.trim(), name.trim() || "Trainer"].filter(Boolean).join(" ")
 		try {
-			const npcId = await repo.createTrainer(dmConsole.campaignId, null, full)
+			const npcId = await repo.createTrainer(dmConsole.campaignId, null, full, sprite ? { avatar: sprite } : undefined)
 			const r = await es.create({
 				kind: "trainer", title: `Trainer battle · ${full}`, status: launch ? "active" : "draft", biome: biome || null,
 				npc_trainer_id: npcId, prize_money: prize, participants: launch ? participants : [],
-				config: { trainerClass, specialty, teamSize, minLevel, maxLevel, prizeDice: team.prizeDice },
+				config: { archetype: archetypeId, trainerClass, specialty, teamSize, minLevel, maxLevel, prizeDice: team.prizeDice, sprite },
 			}, $state.snapshot(team.pokemon), npcId)
 			message = r.error ?? (launch ? `${full} challenges ${participants.length} player${participants.length === 1 ? "" : "s"}!` : `${full} saved for later.`)
 			if (!r.error) team = null
@@ -58,10 +75,21 @@
 </script>
 
 <div class="npc">
+	<div class="arch">
+		<label>Trainer archetype
+			<select bind:value={archetypeId} onchange={pickArchetype}>
+				{#each ARCHETYPES as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
+				<option value="custom">Custom</option>
+			</select>
+		</label>
+		{#if sprite}
+			<span class="who"><img src="/assets/trainers/{sprite}.png" alt="" width="80" height="80" /><button class="btn ghost xs" onclick={() => spriteIdx++}>↻ another look</button></span>
+		{/if}
+	</div>
 	<div class="grid">
-		<label>Name <input bind:value={name} placeholder="e.g. Joey" /></label>
+		<label>Name <input bind:value={name} placeholder={archetype ? `e.g. ${archetype.names[0]}` : "e.g. Joey"} /></label>
 		<label>Trainer type <input bind:value={trainerClass} placeholder="e.g. Youngster, Hiker, Gym Leader" /></label>
-		<label>Specialty type <select bind:value={specialty}><option value="">Any</option>{#each TYPES as t (t)}<option value={t}>{t[0].toUpperCase() + t.slice(1)}</option>{/each}</select></label>
+		<label>{archetype?.pickType ? "Type" : "Specialty type"} <select bind:value={specialty}><option value="">{archetype?.pickType ? "Pick a type" : archetype ? "From archetype" : "Any"}</option>{#each TYPES as t (t)}<option value={t}>{t[0].toUpperCase() + t.slice(1)}</option>{/each}</select></label>
 		<label>Habitat <select bind:value={biome}><option value="">Any</option>{#each game.data?.biomes ?? [] as b (b.id)}<option value={b.id}>{b.name}</option>{/each}</select></label>
 		<label>Team size <input type="number" min="1" max={maxTeam} bind:value={teamSize} /></label>
 		<label>Levels <span class="inline"><input type="number" min="1" max="20" bind:value={minLevel} /> to <input type="number" min="1" max="20" bind:value={maxLevel} /></span></label>
@@ -96,6 +124,11 @@
 
 <style>
 	.npc { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+	.arch { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+	.arch label { flex: 1; min-width: 200px; }
+	.who { display: flex; align-items: center; gap: 6px; }
+	.who img { width: 72px; height: 72px; image-rendering: pixelated; background: radial-gradient(circle, rgb(255 255 255 / 0.15), transparent 70%); border-radius: 50%; }
+	.xs { min-height: 28px; padding: 4px 8px; font-size: 7px; }
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 	label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--g-muted); }
 	.inline { display: flex; align-items: center; gap: 6px; }

@@ -158,7 +158,7 @@
 
 	<div class="field" data-biome={e.biome ?? "field"}>
 		<div class="enemies">
-			{#if v.npcName}<p class="npc px">{v.npcName}</p>{/if}
+			{#if v.npcName}<p class="npc px">{#if v.npcAvatar}<img class="npcimg" src="/assets/trainers/{v.npcAvatar}.png" alt="" width="96" height="96" />{/if}{v.npcName}</p>{/if}
 			{#each v.enemies as x (x.id)}
 				<button class="foe" class:selected={target?.id === x.id} class:gone={x.caught || (hasHp(x.hp) ? x.hp.current === 0 : x.hp.fainted)} onclick={() => targetId = x.id} aria-label="Target {nameOf(x)}">
 					<span class="hud">
@@ -353,6 +353,7 @@
 	.field[data-biome="city"], .field[data-biome="industrial"] { background: linear-gradient(180deg, #9fb0c8 0%, #d3dbe6 42%, #8a929e 42%, #6c737e 100%); }
 
 	.enemies { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: flex-start; }
+	.npcimg { width: 96px; height: 96px; image-rendering: pixelated; vertical-align: bottom; filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.3)); }
 	.npc { width: 100%; text-align: right; font-size: 9px; color: #fff; text-shadow: 0 2px 0 #000; margin: 0; }
 	.foe { all: unset; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border-radius: 8px; }
 	.foe.selected { background: rgb(255 255 255 / 0.18); box-shadow: 0 0 0 2px var(--g-gold); }

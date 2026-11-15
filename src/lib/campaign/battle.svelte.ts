@@ -21,7 +21,7 @@ export type EncounterState = {
 	initiative: InitiativeEntry[], turn: number, round: number, active: Record<string, string>,
 	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[],
 }
-export type BattleView = { encounter: EncounterState, npcName: string | null, enemies: EnemyView[], allies: AllyView[] }
+export type BattleView = { encounter: EncounterState, npcName: string | null, npcAvatar?: string | null, enemies: EnemyView[], allies: AllyView[] }
 export type CatchDcs = Record<string, { dc: number, auto: number, override: boolean }>
 
 export const hasHp = (hp: EnemyView["hp"]): hp is { current: number, max: number } => "current" in hp

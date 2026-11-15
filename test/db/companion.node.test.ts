@@ -735,3 +735,10 @@ describe("Foundry import (trimmed copy of the real export)", () => {
 		expect((await service.from("campaign_pokemon").select("id").eq("campaign_id", campaignId).like("source_ref", "foundry:%")).data).toHaveLength(2)
 	})
 })
+
+test("an encounter created already live registers its Pokémon as seen for the participants", async () => {
+	const npc = (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, name: "Leader Test" }).select("id").single()).data!.id
+	await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", status: "active", title: "Live now", npc_trainer_id: npc, participants: [ashTrainer] },
+		_pokemon: [{ trainer_id: npc, species_id: "golduck", level: 8, hp_max: 40, attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, nature: "Hardy", ability_id: "damp", moves: [] }] })
+	expect((await ash.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.seen).toContain("golduck")
+})

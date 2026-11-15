@@ -25,6 +25,12 @@ export type NpcTrainerOptions = {
 	name: string,
 	/** Optional specialty type (gym leaders and type specialists); "" for any. */
 	specialty: string,
+	/** Archetype theme: species of any of these types (overrides specialty when set) */
+	types?: string[],
+	/** Archetype favourites, tried first when they fit the level range */
+	signature?: string[],
+	/** Archetype strength cap (species SR) */
+	maxSr?: number,
 	teamSize: number,
 	minLevel: number,
 	maxLevel: number,
@@ -43,14 +49,18 @@ export function buildNpcTeam(all: SpeciesData[], o: NpcTrainerOptions, rng: Rng 
 	const lo = Math.max(1, Math.min(o.minLevel, o.maxLevel))
 	const hi = Math.min(20, Math.max(o.minLevel, o.maxLevel))
 	let pool = all.filter((s) => s.minLevel <= hi && !s.media.main?.startsWith("/unofficial"))
+	if (o.maxSr != null) pool = pool.filter((s) => s.sr <= o.maxSr!)
+	const types = (o.types ?? []).filter(Boolean)
 	if (o.specialty) pool = pool.filter((s) => s.type.includes(o.specialty))
+	else if (types.length) pool = pool.filter((s) => s.type.some((t) => types.includes(t)))
+	const favourites = pool.filter((s) => (o.signature ?? []).includes(s.id))
 	if (o.biome) {
 		const themed = pool.filter((s) => s.habitat?.biomes.includes(o.biome))
 		if (themed.length) pool = themed
 	}
 	const pokemon: OwnedPokemon[] = []
 	for (let i = 0; i < Math.max(1, Math.min(6, o.teamSize)) && pool.length; i++) {
-		const sp = pick(pool, rng)
+		const sp = favourites.length && rng() < 0.6 ? pick(favourites, rng) : pick(pool, rng)
 		const level = Math.max(sp.minLevel, lo + Math.floor(rng() * (hi - lo + 1)))
 		pokemon.push(rollPokemon(sp, Math.min(20, level), { rng, shinyOdds: o.shinyOdds }))
 	}

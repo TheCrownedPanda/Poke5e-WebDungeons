@@ -133,3 +133,24 @@ describe("building encounters and NPC trainers", () => {
 		}
 	})
 })
+
+describe("trainer archetypes (owner request)", async () => {
+	const { ARCHETYPES, archetypeSprites, GYM_LEADERS } = await import("../tools/trainerArchetypes")
+	const catalog: string[] = JSON.parse(fs.readFileSync(path.join(root, "static/assets/trainers/index.json"), "utf8")).sprites
+	test("every archetype (and every gym-leader type) has sprites in the local catalog", () => {
+		for (const a of ARCHETYPES.filter((x) => x.id !== "gym-leader")) expect(archetypeSprites(a, catalog).length, a.id).toBeGreaterThan(0)
+		const gym = ARCHETYPES.find((a) => a.id === "gym-leader")!
+		for (const t of Object.keys(GYM_LEADERS)) expect(archetypeSprites(gym, catalog, t).length, t).toBeGreaterThan(0)
+		expect(archetypeSprites(gym, catalog, "water")).toContain("misty")
+	})
+	test("Youngster teams stay humble; Rocket Grunts use their types", () => {
+		const y = ARCHETYPES.find((a) => a.id === "youngster")!
+		const r = ARCHETYPES.find((a) => a.id === "rocket-grunt")!
+		for (let seed = 1; seed < 15; seed++) {
+			buildNpcTeam(raw, { name: "", specialty: "", types: y.types, signature: y.signature, maxSr: y.maxSr, teamSize: 3, minLevel: 2, maxLevel: 4, biome: "", shinyOdds: 100 }, seeded(seed))
+				.pokemon.forEach((p) => expect(R(p.speciesId)!.sr).toBeLessThanOrEqual(2))
+			buildNpcTeam(raw, { name: "", specialty: "", types: r.types, signature: r.signature, teamSize: 3, minLevel: 3, maxLevel: 6, biome: "", shinyOdds: 100 }, seeded(seed))
+				.pokemon.forEach((p) => expect(R(p.speciesId)!.type.some((t) => r.types.includes(t))).toBe(true))
+		}
+	})
+})

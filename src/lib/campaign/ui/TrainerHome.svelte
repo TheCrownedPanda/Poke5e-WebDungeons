@@ -3,8 +3,9 @@
 	import { spriteOf } from "../gameData"
 	import DmTools from "./DmTools.svelte"
 	import TrainerSheet from "./TrainerSheet.svelte"
+	import TrainerLevelUpDialog from "./TrainerLevelUpDialog.svelte"
 	import { trainerIcon } from "../trainerSheet"
-	import { TRAINER_LEVELS_2024 } from "../levelup"
+
 	import type { TrainerProgress } from "../repo"
 
 	let editingName = $state(false)
@@ -18,6 +19,7 @@
 	let progress = $state<TrainerProgress | null>(null)
 	let levelMsg = $state<string | null>(null)
 	let sheetOpen = $state(false)
+	let levelingTrainer = $state(false)
 	$effect(() => {
 		void game.trainer
 		const check = () => game.trainerProgress().then((p) => progress = p)
@@ -27,12 +29,7 @@
 		window.addEventListener("focus", check)
 		return () => { clearInterval(timer); window.removeEventListener("focus", check) }
 	})
-	let next = $derived(TRAINER_LEVELS_2024.find((r) => r.level === (game.trainer?.level ?? 0) + 1))
 	const methodLabel = { "pokemon-levels": "Pokémon levels", pokedex: "Pokédex entries", milestone: "Milestones" }
-	const levelUp = async () => {
-		levelMsg = await game.levelUpTrainer()
-		if (!levelMsg && next) levelMsg = `New at level ${next.level}: ${next.features.join(", ")}. Pokéslots ${next.pokeslots}, max SR ${next.maxSr}.`
-	}
 </script>
 
 <section class="home">
@@ -61,7 +58,7 @@
 						<div class="track"><div class="fill" style:width="{Math.min(100, (progress.current ?? 0) / (progress.target ?? 1) * 100)}%"></div></div>
 					{/if}
 					{#if progress.ready || game.isDm}
-						<button class="btn gold small" onclick={levelUp}>{progress.ready ? "Level up!" : "Level up (DM)"}</button>
+						<button class="btn gold small lvbtn" onclick={() => levelingTrainer = true}>{progress.ready ? "Level up!" : "Level up (DM)"}</button>
 					{/if}
 				</div>
 			{/if}
@@ -91,6 +88,7 @@
 </section>
 
 {#if sheetOpen}<TrainerSheet onclose={() => sheetOpen = false} />{/if}
+{#if levelingTrainer}<TrainerLevelUpDialog onclose={() => levelingTrainer = false} ondone={async (m) => { levelMsg = m; progress = await game.trainerProgress() }} />{/if}
 
 <style>
 	.home { display: flex; flex-direction: column; gap: 14px; min-height: 0; height: 100%; }
@@ -104,6 +102,9 @@
 	.tl .track { flex: 1; min-width: 80px; height: 6px; background: #0b0d14; border: 2px solid var(--g-edge); border-radius: 3px; overflow: hidden; }
 	.tl .fill { height: 100%; background: var(--g-gold); }
 	.small { min-height: 32px; padding: 6px 10px; font-size: 8px; }
+	.lvbtn { animation: pulse 1s steps(2) infinite; }
+	@keyframes pulse { 50% { filter: brightness(1.3); } }
+	@media (prefers-reduced-motion: reduce) { .lvbtn { animation: none; } }
 	.sheetbtn { align-self: flex-start; margin-top: 4px; }
 	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 
