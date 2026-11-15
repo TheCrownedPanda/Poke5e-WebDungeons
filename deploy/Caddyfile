@@ -1,0 +1,32 @@
+# Table Companion web server: serves the built app and proxies the local Supabase under /supabase,
+# over HTTPS on the home network (Caddy's own local certificate authority) and plain HTTP.
+{
+	# local certificates for LAN addresses
+	local_certs
+	skip_install_trust
+	# phones open https://<ip> without SNI; serve the LAN certificate to them
+	default_sni {$LAN_HOST}
+	# keep plain http working (no forced redirect to https)
+	auto_https disable_redirects
+}
+
+(app) {
+	encode zstd gzip
+	handle_path /supabase/* {
+		reverse_proxy host.docker.internal:54321
+	}
+	handle {
+		root * /srv
+		try_files {path} {path}.html {path}/index.html /play.html /index.html
+		file_server
+	}
+}
+
+https://{$LAN_HOST}, https://localhost {
+	tls internal
+	import app
+}
+
+http:// {
+	import app
+}

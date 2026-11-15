@@ -29,7 +29,10 @@
 		"machine-translate": "inlang machine translate --project project.inlang",
 		"localization:canonical": "node scripts/localization/generate-canonical-names.mjs",
 		"dev:lan": "vite dev --host 0.0.0.0 --port 3000",
-		"companion:sync-data": "node scripts/companion/sync-reference-data.mjs"
+		"companion:sync-data": "node scripts/companion/sync-reference-data.mjs",
+		"companion:start": "node scripts/companion/start.mjs",
+		"companion:backup": "node scripts/companion/backup-db.mjs",
+		"companion:restore": "node scripts/companion/restore-db.mjs"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.39.5",

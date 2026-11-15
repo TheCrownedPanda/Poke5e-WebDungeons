@@ -49,7 +49,18 @@
 
 	<section>
 		<h2>Pokémon 5e Tools</h2>
-		<p>Encounter, loot, shop and Pokédex logic from <a href="https://github.com/TheCrownedPanda/Pokemon5e-Tools-Module" rel="noreferrer">Pokémon 5e Tools</a> by TheCrownedPanda (ISC licence, Copyright (c) 2026 TheCrownedPanda). Its encounter algorithm and species, biome and region data come from Poke5e under the ISC licence, Copyright (c) 2021 Timothy Foster.</p>
+		<p>Encounter, level scaling, loot, shop (including its Kanto Poké Mart and Celadon Dept. Store stock and custom shop items) and Pokédex logic from <a href="https://github.com/TheCrownedPanda/Pokemon5e-Tools-Module" rel="noreferrer">Pokémon 5e Tools</a> by TheCrownedPanda (ISC licence, Copyright (c) 2026 TheCrownedPanda). Its encounter algorithm and species, biome and region data come from Poke5e under the ISC licence, Copyright (c) 2021 Timothy Foster.</p>
+		<blockquote><small>ISC License. Copyright (c) 2026 TheCrownedPanda. Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.</small></blockquote>
+	</section>
+
+	<section>
+		<h2>Sprites and art</h2>
+		<ul>
+			<li>Pokémon sprites and artwork: sourced through <a href="https://pokeapi.co" rel="noreferrer">PokéAPI</a>, as shipped with Poke5e.</li>
+			<li>Trainer sprites (trainer icons and NPC trainers): <a href="https://play.pokemonshowdown.com/sprites/trainers/" rel="noreferrer">Pokémon Showdown</a> trainer sprite collection, stored locally.</li>
+			<li>Item art for items added from the Pokémon 5e Foundry module: <a href="https://github.com/MissingGlitch/pokemon-images" rel="noreferrer">MissingGlitch/pokemon-images</a>, stored locally.</li>
+		</ul>
+		<p>All sprites and artwork depict characters and items owned by Nintendo, Game Freak and The Pokémon Company.</p>
 	</section>
 
 	<section>

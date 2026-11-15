@@ -17,6 +17,7 @@
 	import { battle } from "../battle.svelte"
 	import BattleScreen from "./BattleScreen.svelte"
 	import FoundryImport from "./FoundryImport.svelte"
+	import CampaignBackup from "./CampaignBackup.svelte"
 	import ShopApp from "./ShopApp.svelte"
 	import LootApp from "./LootApp.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
@@ -121,7 +122,7 @@
 	<button role="tab" class="px" aria-selected={tab === "campaign"} onclick={() => tab = "campaign"}>Campaign</button>
 	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
 	<button role="tab" class="px" aria-selected={tab === "shop"} onclick={() => tab = "shop"}>Shop &amp; Loot</button>
-	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Import</button>
+	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Backup &amp; Import</button>
 </div>
 
 {#if tab === "shop"}
@@ -131,6 +132,10 @@
 </div>
 {:else if tab === "import"}
 <div class="console">
+	<section class="panel battle-col">
+		<h2 class="panel-title">Campaign backup</h2>
+		<CampaignBackup />
+	</section>
 	<section class="panel battle-col">
 		<h2 class="panel-title">Import from Foundry</h2>
 		<FoundryImport />

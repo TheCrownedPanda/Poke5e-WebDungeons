@@ -780,3 +780,30 @@ describe("shops, loot and trades (phase 8)", () => {
 		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
 	})
 })
+
+describe("campaign export / import (phase 9)", () => {
+	test("export → import into a new campaign copies trainers, Pokémon, bags, encounters; owners matched by username", async () => {
+		expect((await ash.rpc("export_campaign", { _campaign: campaignId })).error).not.toBeNull()
+		const { data: backup, error } = await dm.rpc("export_campaign", { _campaign: campaignId })
+		expect(error).toBeNull()
+		expect(backup.format).toBe("table-companion-campaign")
+		const { data: copyId } = await dm.rpc("create_campaign", { _name: `Restore ${run}` })
+		// Ash joins the copy so his trainer reconnects to his account
+		const { data: code } = await dm.rpc("create_invite", { _campaign: copyId })
+		await ash.rpc("redeem_invite", { _code: code })
+		expect((await ash.rpc("import_campaign", { _campaign: copyId, _data: backup })).error).not.toBeNull()
+		const r = await dm.rpc("import_campaign", { _campaign: copyId, _data: backup })
+		expect(r.error).toBeNull()
+		expect(r.data.trainers).toBe(backup.trainers.length)
+		expect(r.data.pokemon).toBe(backup.pokemon.length)
+		const ashCopy = (await service.from("campaign_trainers").select("id, owner_id, money").eq("campaign_id", copyId).eq("name", "Ash").single()).data!
+		expect(ashCopy.owner_id).toBe(ashId)
+		const original = (await service.from("campaign_trainers").select("money").eq("id", ashTrainer).single()).data!
+		expect(ashCopy.money).toBe(original.money)
+		expect((await service.from("campaign_pokemon").select("id").eq("trainer_id", ashCopy.id)).data!.length)
+			.toBe((await service.from("campaign_pokemon").select("id").eq("trainer_id", ashTrainer)).data!.length)
+		// restoring again replaces rather than duplicates
+		await dm.rpc("import_campaign", { _campaign: copyId, _data: backup })
+		expect((await service.from("campaign_trainers").select("id").eq("campaign_id", copyId)).data).toHaveLength(backup.trainers.length)
+	})
+})

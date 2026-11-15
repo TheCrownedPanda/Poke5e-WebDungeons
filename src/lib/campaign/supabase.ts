@@ -13,8 +13,18 @@ export function resolveSupabaseUrl(configured: string, pageHost: string | null):
 	return url.toString().replace(/\/$/, "")
 }
 
+/**
+ * Served by the production web server (Caddy, deploy/Caddyfile) the database is proxied at the same origin under
+ * /supabase, so phones only talk to one https address (no mixed content, works in Chrome's https-first mode).
+ * The dev servers (vite on 3000/5173/4173) keep talking to Supabase directly.
+ */
+export function campaignSupabaseUrl(configured: string, location: { hostname: string, port: string, origin: string } | null): string {
+	if (location && !["3000", "5173", "4173"].includes(location.port)) return `${location.origin}/supabase`
+	return resolveSupabaseUrl(configured, location?.hostname ?? null)
+}
+
 export const campaignDb = createClient(
-	resolveSupabaseUrl(PUBLIC_SUPABASE_URL, browser ? window.location.hostname : null),
+	campaignSupabaseUrl(PUBLIC_SUPABASE_URL, browser ? window.location : null),
 	PUBLIC_SUPABASE_KEY,
 	{ auth: { storageKey: "table-companion-auth", persistSession: browser, autoRefreshToken: browser } },
 )
