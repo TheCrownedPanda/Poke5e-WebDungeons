@@ -1,4 +1,4 @@
-# Running the Poke5e Table Companion at home
+# Running Poke Dungeons at home
 
 This guide takes a Windows 11 PC from nothing to a running campaign that everyone at the table can open on their phones over your home Wi-Fi. You don't need to know how to program. Each step says what to click or type.
 
@@ -22,16 +22,16 @@ This guide takes a Windows 11 PC from nothing to a running campaign that everyon
 
 ## 2. Put the app on the PC
 
-Copy the whole **PokeApp** folder to the PC (for example to `Documents\PokeApp`). It contains the `poke5e` folder with the app and **Start Table Companion.cmd**.
+Copy the whole **PokeApp** folder to the PC (for example to `Documents\PokeApp`). It contains the `poke5e` folder with the app and **Start Poke Dungeons.cmd**.
 
 ## 3. Start it
 
-Double-click **Start Table Companion.cmd**.
+Double-click **Start Poke Dungeons.cmd**.
 
 The first time, it installs packages and builds the app; this takes several minutes. When it's done it prints something like:
 
 ```
-✔ Table Companion is running.
+✔ Poke Dungeons is running.
   On this PC:        https://localhost/play
   Players (Wi-Fi):   https://192.168.2.52/play
 ```
@@ -43,7 +43,7 @@ The second address is the one your players use. Write it down.
 If phones can't reach it, open PowerShell **as administrator** (right-click → Run as administrator) and run:
 
 ```
-New-NetFirewallRule -DisplayName "Table Companion (web)" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "Poke Dungeons (web)" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Profile Private -Action Allow
 ```
 
 ## 4. Create the DM account
@@ -70,7 +70,7 @@ The app uses a secure (https) address so it works in every browser, including Ch
 
 ## 7. Every game night
 
-* If the PC was restarted, double-click **Start Table Companion.cmd** again (or set it to start by itself, below).
+* If the PC was restarted, double-click **Start Poke Dungeons.cmd** again (or set it to start by itself, below).
 * Players open the address on their phones and sign in. Everything they and you change appears on everyone's screen within a second or two.
 
 ### Start it automatically when you sign in to Windows
@@ -79,12 +79,12 @@ Open PowerShell (normal, not admin) in the `PokeApp\poke5e` folder and run:
 
 ```
 $a = New-ScheduledTaskAction -Execute (Get-Command node).Source -Argument "scripts\companion\start.mjs" -WorkingDirectory (Get-Location)
-Register-ScheduledTask -TaskName "Table Companion start" -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Force
+Register-ScheduledTask -TaskName "Poke Dungeons start" -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Force
 ```
 
 ## 8. Backups
 
-* **Every night at 3:30 AM** the PC saves a full database backup to `PokeApp\backups` and keeps the newest 30. (Scheduled task "Table Companion backup". It runs at the next chance if the PC was off.)
+* **Every night at 3:30 AM** the PC saves a full database backup to `PokeApp\backups` and keeps the newest 30. (Scheduled task "Poke Dungeons backup". It runs at the next chance if the PC was off.)
 * **Any time, as DM:** Console → **Backup & Import** → **Export campaign** downloads one file with the whole campaign. Keep a copy somewhere safe (USB stick, cloud drive).
 
 ### Restoring
@@ -108,7 +108,7 @@ Then Console → **Backup & Import** → **Import from Foundry** → pick `found
 
 ## 10. Updating the app
 
-After getting a newer copy of the `poke5e` folder, run **Start Table Companion.cmd** with a rebuild: in PowerShell in `PokeApp\poke5e`:
+After getting a newer copy of the `poke5e` folder, run **Start Poke Dungeons.cmd** with a rebuild: in PowerShell in `PokeApp\poke5e`:
 
 ```
 node scripts\companion\start.mjs --rebuild

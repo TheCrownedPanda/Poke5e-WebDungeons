@@ -1,4 +1,4 @@
-// One-command start for the self-hosted Table Companion (see SELF_HOSTING.md):
+// One-command start for the self-hosted Poke Dungeons (see SELF_HOSTING.md):
 //   1. makes sure Docker is running (starts Docker Desktop on Windows if needed)
 //   2. starts the local Supabase stack (database, auth, realtime)
 //   3. refreshes the species/evolution reference data in the database
@@ -54,7 +54,7 @@ step(`Starting the web server for ${lan}`)
 run("docker compose up -d web", { env: { ...process.env, LAN_HOST: lan } })
 
 console.log(`
-✔ Table Companion is running.
+✔ Poke Dungeons is running.
 
   On this PC:        https://localhost/play
   Players (Wi-Fi):   https://${lan}/play     (or http://${lan}/play)

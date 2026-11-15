@@ -1,6 +1,6 @@
 # Importing characters from Foundry VTT
 
-This moves player trainers and their Pokémon from a Foundry VTT world that uses the Pokémon 5e module (MissingGlitch) into a Table Companion campaign. Only the DM can do it.
+This moves player trainers and their Pokémon from a Foundry VTT world that uses the Pokémon 5e module (MissingGlitch) into a Poke Dungeons campaign. Only the DM can do it.
 
 ## 1. Get the export file
 
@@ -31,7 +31,7 @@ Console → **Backup & Import** → **Import from Foundry** → choose the file.
 
 ## How things are mapped
 
-| Foundry (dnd5e + Pokémon 5e module) | Table Companion |
+| Foundry (dnd5e + Pokémon 5e module) | Poke Dungeons |
 | --- | --- |
 | Actor type `character` with class item `Trainer '24` | Trainer (level from the class item, path = subclass, origin = race) |
 | Actor type `npc` with class item `<Species> Level` | Pokémon of that species and level |

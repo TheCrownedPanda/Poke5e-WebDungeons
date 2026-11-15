@@ -12,7 +12,8 @@
 	import TrainerIconPicker from "./TrainerIconPicker.svelte"
 	import { trainerIcon } from "../trainerSheet"
 
-	let { onclose }: { onclose: () => void } = $props()
+	/** levelUp: set when the trainer may level up now (or the DM is looking); opens the guided level-up */
+	let { onclose, levelUp = null }: { onclose: () => void, levelUp?: { label: string, open: () => void } | null } = $props()
 	let dialog: HTMLDialogElement
 	const row = game.trainerRow
 	let sheet = $state<TrainerSheet>(readSheet(row?.sheet))
@@ -69,6 +70,7 @@
 			<h2 class="px">{game.trainer?.name}</h2>
 			<p class="sub">Trainer Lv {level} · {sheet.path || "No path yet"}{origin ? ` · ${origin.name}` : ""}</p>
 		</div>
+		{#if levelUp && !editing}<button class="btn gold sm lvbtn" onclick={() => { dialog.close(); levelUp!.open() }}>{levelUp.label}</button>{/if}
 		{#if !editing}<button class="btn sm" onclick={() => editing = true}>Edit</button>{/if}
 		<button class="btn ghost sm" onclick={() => dialog.close()} aria-label="Close">✕</button>
 	</header>
@@ -191,6 +193,9 @@
 </dialog>
 
 <style>
+	.lvbtn { animation: lvpulse 1s steps(2) infinite; }
+	@keyframes lvpulse { 50% { filter: brightness(1.3); } }
+	@media (prefers-reduced-motion: reduce) { .lvbtn { animation: none; } }
 	.ts { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: var(--g-text); background: var(--g-panel); border: 2px solid var(--g-edge); box-shadow: 0 0 0 2px var(--g-line), 0 12px 40px rgb(0 0 0 / 0.6); border-radius: 8px; flex-direction: column; }
 	.ts[open] { display: flex; }
 	.ts::backdrop { background: rgb(5 6 12 / 0.7); }

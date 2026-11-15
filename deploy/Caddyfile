@@ -1,4 +1,4 @@
-# Table Companion web server: serves the built app and proxies the local Supabase under /supabase,
+# Poke Dungeons web server: serves the built app and proxies the local Supabase under /supabase,
 # over HTTPS on the home network (Caddy's own local certificate authority) and plain HTTP.
 {
 	# local certificates for LAN addresses

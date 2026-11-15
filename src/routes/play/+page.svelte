@@ -71,7 +71,9 @@
 </script>
 
 <svelte:head>
-	<title>Table Companion</title>
+	<title>Poke Dungeons</title>
+	<meta name="application-name" content="Poke Dungeons" />
+	<meta name="apple-mobile-web-app-title" content="Poke Dungeons" />
 	<meta name="theme-color" content="#10121b" />
 </svelte:head>
 
@@ -79,7 +81,7 @@
 	<header class="topbar">
 		<div class="brand">
 			<span class="logo" aria-hidden="true"></span>
-			<span class="px title">Table Companion</span>
+			<span class="px title">Poke Dungeons</span>
 		</div>
 		{#if s.isDm && s.current}
 			<div class="viewswitch px" role="tablist" aria-label="DM view">

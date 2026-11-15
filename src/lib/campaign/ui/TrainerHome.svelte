@@ -48,7 +48,7 @@
 			{/if}
 			<p class="px meta">Trainer Lv {game.trainer?.level} · ₽{game.trainer?.money.toLocaleString()}</p>
 			<p class="px meta">Dex {game.trainer?.pokedex.caught.length} caught / {game.trainer?.pokedex.seen.length} seen</p>
-			<button class="btn sky small sheetbtn" onclick={() => sheetOpen = true}>📋 Trainer sheet</button>
+			<button class="btn sky small sheetbtn" class:ready={progress?.ready} onclick={() => sheetOpen = true}>📋 Trainer sheet{progress?.ready ? " ★" : ""}</button>
 			{#if progress && progress.level < 20}
 				<div class="tl">
 					{#if progress.method === "milestone"}
@@ -57,9 +57,7 @@
 						<span class="px meta">{methodLabel[progress.method]} {progress.current}/{progress.target} → Lv {progress.level + 1}</span>
 						<div class="track"><div class="fill" style:width="{Math.min(100, (progress.current ?? 0) / (progress.target ?? 1) * 100)}%"></div></div>
 					{/if}
-					{#if progress.ready || game.isDm}
-						<button class="btn gold small lvbtn" onclick={() => levelingTrainer = true}>{progress.ready ? "Level up!" : "Level up (DM)"}</button>
-					{/if}
+					{#if progress.ready}<span class="px meta readyhint">★ Ready! Open your trainer sheet to level up.</span>{/if}
 				</div>
 			{/if}
 			{#if levelMsg}<p class="lvmsg">{levelMsg}</p>{/if}
@@ -87,7 +85,8 @@
 	</div>
 </section>
 
-{#if sheetOpen}<TrainerSheet onclose={() => sheetOpen = false} />{/if}
+{#if sheetOpen}<TrainerSheet onclose={() => sheetOpen = false}
+	levelUp={progress && progress.level < 20 && (progress.ready || game.isDm) ? { label: progress.ready ? "Level up!" : "Level up (DM)", open: () => levelingTrainer = true } : null} />{/if}
 {#if levelingTrainer}<TrainerLevelUpDialog onclose={() => levelingTrainer = false} ondone={async (m) => { levelMsg = m; progress = await game.trainerProgress() }} />{/if}
 
 <style>
@@ -102,9 +101,10 @@
 	.tl .track { flex: 1; min-width: 80px; height: 6px; background: #0b0d14; border: 2px solid var(--g-edge); border-radius: 3px; overflow: hidden; }
 	.tl .fill { height: 100%; background: var(--g-gold); }
 	.small { min-height: 32px; padding: 6px 10px; font-size: 8px; }
-	.lvbtn { animation: pulse 1s steps(2) infinite; }
+	.sheetbtn.ready { animation: pulse 1s steps(2) infinite; }
+	.readyhint { color: var(--g-gold); }
 	@keyframes pulse { 50% { filter: brightness(1.3); } }
-	@media (prefers-reduced-motion: reduce) { .lvbtn { animation: none; } }
+	@media (prefers-reduced-motion: reduce) { .sheetbtn.ready { animation: none; } }
 	.sheetbtn { align-self: flex-start; margin-top: 4px; }
 	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 

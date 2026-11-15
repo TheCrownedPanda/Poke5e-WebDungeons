@@ -1,4 +1,4 @@
-# Inventory — Poke5e Table Companion
+# Inventory — Poke Dungeons (Poke5e Table Companion build)
 
 Written 2026-11-14 at the start of phase 1. Covers the forked Poke5e repo and the two Foundry modules used as data and logic sources.
 

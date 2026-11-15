@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Table Companion: the game is the front door. The Poke5e home page stays reachable for the reference pages.
+	// Poke Dungeons: the game is the front door. The Poke5e home page stays reachable for the reference pages.
 	import { onMount } from "svelte"
 	import { goto } from "$app/navigation"
 	onMount(() => { void goto("/play", { replaceState: true }) })

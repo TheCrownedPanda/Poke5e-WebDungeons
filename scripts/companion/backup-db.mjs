@@ -1,5 +1,5 @@
 // Nightly database backup: a full pg_dump (custom format) of the local Supabase database into PokeApp/backups,
-// keeping the newest 30. Run by the "Table Companion backup" Windows scheduled task (see SELF_HOSTING.md),
+// keeping the newest 30. Run by the "Poke Dungeons backup" Windows scheduled task (see SELF_HOSTING.md),
 // or by hand: node scripts/companion/backup-db.mjs [backupDir]
 // Restore with: node scripts/companion/restore-db.mjs <file.dump>
 import { execFileSync } from "node:child_process"
