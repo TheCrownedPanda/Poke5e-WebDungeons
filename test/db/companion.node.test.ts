@@ -928,3 +928,50 @@ describe("badges", () => {
 		expect(sheet.badges).toHaveLength(1)
 	})
 })
+
+describe("shared map", () => {
+	const IMG = "data:image/png;base64,iVBORw0KGgo="
+	let mapId: string
+
+	test("the DM uploads a map and puts it on show; players can see it but not change it", async () => {
+		expect((await ash.from("campaign_maps").insert({ campaign_id: campaignId, name: "Route 1", image: IMG, width: 100, height: 80 })).error).not.toBeNull()
+		const { data, error } = await dm.from("campaign_maps").insert({ campaign_id: campaignId, name: "Route 1", image: IMG, width: 100, height: 80 }).select("id").single()
+		expect(error).toBeNull()
+		mapId = data!.id
+		expect((await dm.from("campaign_map_state").upsert({ campaign_id: campaignId, map_id: mapId })).error).toBeNull()
+		expect((await ash.from("campaign_map_state").upsert({ campaign_id: campaignId, map_id: null })).error).not.toBeNull()
+		expect((await ash.from("campaign_map_state").select("map_id").eq("campaign_id", campaignId).single()).data?.map_id).toBe(mapId)
+		expect((await outsider.from("campaign_maps").select("id").eq("id", mapId)).data).toHaveLength(0)
+	})
+
+	test("players place and move only tokens they own; the DM moves anything", async () => {
+		const tok = (o: Record<string, unknown>) => ({ campaign_id: campaignId, map_id: mapId, label: "x", image: "/x.png", ...o })
+		// Ash can place his own trainer and Pokémon, not Misty's
+		const mine = await ash.from("campaign_map_tokens").insert(tok({ kind: "trainer", ref_id: ashTrainer, owner_trainer: ashTrainer })).select("id").single()
+		expect(mine.error).toBeNull()
+		expect((await ash.from("campaign_map_tokens").insert(tok({ kind: "pokemon", ref_id: ashMon, owner_trainer: ashTrainer }))).error).toBeNull()
+		expect((await ash.from("campaign_map_tokens").insert(tok({ kind: "trainer", ref_id: mistyTrainer, owner_trainer: mistyTrainer }))).error).not.toBeNull()
+		expect((await ash.from("campaign_map_tokens").insert(tok({ kind: "pokemon", ref_id: mistyMon, owner_trainer: ashTrainer }))).error).not.toBeNull()
+		// the DM drops Misty's trainer and a wild Pokémon
+		const hers = (await dm.from("campaign_map_tokens").insert(tok({ kind: "trainer", ref_id: mistyTrainer, owner_trainer: mistyTrainer })).select("id").single()).data!.id
+		const wildTok = (await dm.from("campaign_map_tokens").insert(tok({ kind: "pokemon", label: "Wild Pidgey" })).select("id").single()).data!.id
+		// moving
+		expect((await ash.from("campaign_map_tokens").update({ x: 0.2, y: 0.3 }).eq("id", mine.data!.id).select("id")).data).toHaveLength(1)
+		expect((await ash.from("campaign_map_tokens").update({ x: 0.9 }).eq("id", hers).select("id")).data).toHaveLength(0)
+		expect((await ash.from("campaign_map_tokens").update({ x: 0.9 }).eq("id", wildTok).select("id")).data).toHaveLength(0)
+		expect((await ash.from("campaign_map_tokens").update({ label: "Boss" }).eq("id", mine.data!.id)).error?.message).toMatch(/only move/)
+		expect((await misty.from("campaign_map_tokens").update({ x: 0.7 }).eq("id", hers).select("id")).data).toHaveLength(1)
+		expect((await dm.from("campaign_map_tokens").update({ x: 0.1, y: 0.1 }).eq("id", wildTok).select("id")).data).toHaveLength(1)
+		expect((await dm.from("campaign_map_tokens").select("x").eq("id", mine.data!.id).single()).data?.x).toBeCloseTo(0.2)
+		// removing: own only (DM anything)
+		expect((await ash.from("campaign_map_tokens").delete().eq("id", hers).select("id")).data).toHaveLength(0)
+		expect((await ash.from("campaign_map_tokens").delete().eq("id", mine.data!.id).select("id")).data).toHaveLength(1)
+		expect((await dm.from("campaign_map_tokens").delete().eq("id", wildTok).select("id")).data).toHaveLength(1)
+	})
+
+	test("deleting a map removes its tokens and clears it from show", async () => {
+		expect((await dm.from("campaign_maps").delete().eq("id", mapId)).error).toBeNull()
+		expect((await dm.from("campaign_map_tokens").select("id").eq("map_id", mapId)).data).toHaveLength(0)
+		expect((await dm.from("campaign_map_state").select("map_id").eq("campaign_id", campaignId).single()).data?.map_id).toBeNull()
+	})
+})

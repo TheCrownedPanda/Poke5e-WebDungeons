@@ -11,6 +11,8 @@
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
 	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
 	import { battle } from "$lib/campaign/battle.svelte"
+	import { maps } from "$lib/campaign/maps.svelte"
+	import MapView from "$lib/campaign/ui/MapView.svelte"
 	import TrainerHome from "$lib/campaign/ui/TrainerHome.svelte"
 	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
 	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
@@ -32,11 +34,19 @@
 	let menuOpen = $state(false)
 	let campaignOpen = $state(false)
 	let dmView = $state<"board" | "console">("board")
+	let mapOpen = $state(false)
 
 	onMount(() => { s.init() })
 	// Live battles: everyone watches the campaign; players are taken straight into an encounter they are part of.
 	$effect(() => {
 		if (s.currentId) void battle.watch(s.currentId)
+	})
+	// Shared map: everyone follows the map the DM has on show; players get a nudge when it changes.
+	$effect(() => {
+		if (s.currentId) void maps.watch(s.currentId)
+	})
+	$effect(() => {
+		if (maps.changedAt && !s.isDm && !mapOpen) game.notify(`The DM put up a map: ${maps.current?.name ?? "Map"}. Tap Map to see it.`)
 	})
 	$effect(() => {
 		const me = game.trainer?.id
@@ -82,6 +92,9 @@
 				<button class="pill campaign" onclick={() => campaignOpen = true} title="Campaign">
 					{s.current.campaigns.name}{#if s.isDm} <span class="dm">DM</span>{/if}
 				</button>
+			{/if}
+			{#if s.current && game.data}
+				<button class="pill mapbtn" class:new={!!maps.currentId} onclick={() => mapOpen = true} aria-label="Open the map">🗺 Map</button>
 			{/if}
 			{#if game.trainer && s.current}
 				<span class="pill gold">₽{game.trainer.money.toLocaleString()}</span>
@@ -152,6 +165,8 @@
 		<PokemonSheet pokemonId={selected} onclose={() => selected = null} />
 	{/if}
 
+	{#if mapOpen}<MapView onclose={() => mapOpen = false} />{/if}
+
 	<InfoPopup />
 
 	{#if game.toast}
@@ -183,6 +198,9 @@
 	.status { flex: 1; display: flex; justify-content: flex-end; gap: 8px; font-size: 9px; }
 	.pill { padding: 6px 10px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 999px; }
 	.pill.gold { color: var(--g-gold); }
+	.mapbtn { cursor: pointer; color: var(--g-text); font: inherit; flex: none; }
+	.mapbtn.new { border-color: var(--g-sky); }
+	.mapbtn:hover { background: var(--g-panel-3); }
 	.menu-wrap { position: relative; }
 	.menu { position: absolute; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; min-width: 200px; padding: 6px; z-index: 20; }
 	.menu-item { all: unset; cursor: pointer; padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
