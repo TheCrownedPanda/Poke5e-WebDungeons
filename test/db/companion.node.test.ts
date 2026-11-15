@@ -525,3 +525,130 @@ describe("encounters (phase 6)", () => {
 		expect((await dm.from("campaign_pokemon").select("id").eq("encounter_id", keep)).data).toHaveLength(1)
 	})
 })
+
+describe("battles (phase 7) and owner requests", () => {
+	const wild = (overrides: Record<string, unknown> = {}) => ({
+		species_id: "pidgey", level: 3, hp_max: 20, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 },
+		nature: "Calm", ability_id: "keen-eye", moves: [{ moveId: "tackle", ppUsed: 0 }], shiny: false, ...overrides,
+	})
+	let enc: string
+	let wildIds: string[]
+
+	beforeAll(async () => {
+		await dm.from("campaign_pokemon").update({ hp_current: 20, location: "party" }).eq("id", mistyMon)
+		enc = (await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { title: "Battle test", participants: [mistyTrainer], reveal: { hp: false, level: true, moves: false } }, _pokemon: [wild(), wild({ species_id: "spearow" })] })).data
+		wildIds = (await dm.from("campaign_pokemon").select("id").eq("encounter_id", enc).order("slot")).data!.map((r) => r.id)
+	})
+
+	test("starting a battle builds one initiative slot per Pokémon in battle", async () => {
+		expect((await misty.rpc("start_battle", { _encounter: enc })).error).not.toBeNull()
+		expect((await dm.rpc("start_battle", { _encounter: enc })).error).toBeNull()
+		const e = (await misty.from("campaign_encounters").select("initiative, active, round").eq("id", enc).single()).data!
+		expect(e.initiative).toHaveLength(3) // Misty's lead + 2 wild
+		expect(e.active[mistyTrainer]).toBeTruthy()
+		expect(e.round).toBe(1)
+	})
+
+	test("players enter their own initiative total; not others'; only the DM advances turns", async () => {
+		const e = (await misty.from("campaign_encounters").select("initiative, active").eq("id", enc).single()).data!
+		const mine = e.active[mistyTrainer]
+		expect((await misty.rpc("set_initiative", { _encounter: enc, _pokemon: mine, _total: 17 })).error).toBeNull()
+		expect((await misty.rpc("set_initiative", { _encounter: enc, _pokemon: wildIds[0], _total: 30 })).error).not.toBeNull()
+		expect((await ash.rpc("set_initiative", { _encounter: enc, _pokemon: mine, _total: 1 })).error).not.toBeNull()
+		expect((await dm.rpc("set_initiative", { _encounter: enc, _pokemon: wildIds[0], _total: 12 })).error).toBeNull()
+		expect((await misty.rpc("next_turn", { _encounter: enc })).error).not.toBeNull()
+		expect((await dm.rpc("next_turn", { _encounter: enc })).error).toBeNull()
+		const after = (await misty.from("campaign_encounters").select("initiative, turn").eq("id", enc).single()).data!
+		expect(after.initiative.find((x: { pokemonId: string }) => x.pokemonId === mine).total).toBe(17)
+		expect(after.turn).toBe(1)
+	})
+
+	test("the player view hides what the DM has not revealed", async () => {
+		const v = (await misty.rpc("encounter_view", { _encounter: enc })).data
+		expect(v.enemies).toHaveLength(2)
+		expect(v.enemies[0].hp.current).toBeUndefined()
+		expect(v.enemies[0].level).toBe(3)
+		expect(v.enemies[0].moves).toBeNull()
+		expect(v.allies[0].active.hp.current).toBe(20)
+		expect((await ash.rpc("encounter_view", { _encounter: enc })).error).not.toBeNull()
+		expect((await misty.rpc("encounter_catch_dcs", { _encounter: enc })).data).toEqual({})
+	})
+
+	test("players report damage only against opponents and cannot heal them; fainting is recorded", async () => {
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: mistyMon, _amount: 5 })).error).not.toBeNull()
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: -5 })).error).not.toBeNull()
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: 25 })).data).toBe(0)
+		const e = (await dm.from("campaign_encounters").select("defeated, log").eq("id", enc).single()).data!
+		expect(e.defeated).toContain(wildIds[1])
+		expect(e.log.join(" ")).toMatch(/fainted/)
+	})
+
+	test("catch DC: 2024 formula by default, the DM can change it, players cannot", async () => {
+		const dcs = (await dm.rpc("encounter_catch_dcs", { _encounter: enc })).data
+		expect(dcs[wildIds[0]]).toMatchObject({ dc: 13, auto: 13, override: false }) // Pidgey Lv3, SR 1/2, full HP
+		expect((await misty.rpc("set_catch_dc", { _encounter: enc, _pokemon: wildIds[0], _dc: 1 })).error).not.toBeNull()
+		expect((await dm.rpc("set_catch_dc", { _encounter: enc, _pokemon: wildIds[0], _dc: 15 })).error).toBeNull()
+		expect((await dm.rpc("encounter_catch_dcs", { _encounter: enc })).data[wildIds[0]]).toMatchObject({ dc: 15, override: true })
+	})
+
+	test("capture: needs a ball, uses it, checks the DC, moves the Pokémon to the catcher, marks caught", async () => {
+		expect((await misty.rpc("attempt_capture", { _encounter: enc, _trainer: mistyTrainer, _target: wildIds[0], _ball: "poke-ball", _roll: 30 })).error?.message).toMatch(/no Poke Ball/i)
+		await dm.from("campaign_inventory").upsert({ trainer_id: mistyTrainer, item_id: "poke-ball", quantity: 2 })
+		const missRes = await misty.rpc("attempt_capture", { _encounter: enc, _trainer: mistyTrainer, _target: wildIds[0], _ball: "poke-ball", _roll: 14 })
+		const miss = missRes.data
+		expect(miss).toMatchObject({ caught: false, dc: 15 })
+		const hitRes = await misty.rpc("attempt_capture", { _encounter: enc, _trainer: mistyTrainer, _target: wildIds[0], _ball: "poke-ball", _roll: 15 })
+		const hit = hitRes.data
+		expect(hit.caught).toBe(true)
+		expect((await misty.from("campaign_pokemon").select("trainer_id").eq("id", wildIds[0]).single()).data?.trainer_id).toBe(mistyTrainer)
+		expect((await misty.from("campaign_inventory").select("item_id").eq("trainer_id", mistyTrainer).eq("item_id", "poke-ball")).data).toHaveLength(0)
+		expect((await misty.from("campaign_trainers").select("pokedex").eq("id", mistyTrainer).single()).data?.pokedex.caught).toContain("pidgey")
+	})
+
+	test("participants have seen every Pokémon in the encounter", async () => {
+		const dex = (await misty.from("campaign_trainers").select("pokedex").eq("id", mistyTrainer).single()).data!.pokedex
+		expect(dex.seen).toEqual(expect.arrayContaining(["pidgey", "spearow"]))
+	})
+
+	test("end of battle: confirmed awards apply XP and money; players cannot end it", async () => {
+		const before = (await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data!.money
+		const exp0 = (await service.from("campaign_pokemon").select("exp").eq("id", mistyMon).single()).data!.exp
+		expect((await misty.rpc("end_encounter", { _encounter: enc, _awards: [] })).error).not.toBeNull()
+		expect((await dm.rpc("end_encounter", { _encounter: enc, _awards: [{ trainerId: mistyTrainer, money: 300, pokemon: [{ id: mistyMon, exp: 360 }] }] })).error).toBeNull()
+		expect((await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data!.money).toBe(before + 300)
+		expect((await service.from("campaign_pokemon").select("exp").eq("id", mistyMon).single()).data!.exp).toBe(exp0 + 360)
+		expect((await dm.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: 1 })).error?.message).toMatch(/over/)
+	})
+
+	test("per-trainer party size is set by the DM; players cannot change it", async () => {
+		expect((await misty.from("campaign_trainers").update({ party_size: 12 }).eq("id", mistyTrainer)).error).not.toBeNull()
+		await dm.from("campaign_trainers").update({ party_size: 1 }).eq("id", mistyTrainer)
+		const extra = await dm.from("campaign_pokemon").insert(pokemonRow(mistyTrainer, { slot: 9 }))
+		expect(extra.error?.message).toMatch(/Party is full \(1/)
+		await dm.from("campaign_trainers").update({ party_size: null }).eq("id", mistyTrainer)
+	})
+
+	test("players see what is in the other players' parties, not their PCs", async () => {
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		await signUp(`gary2_${run}`, code)
+		const gary = await signedIn(`gary2_${run}`)
+		const garyTrainer = (await gary.rpc("create_my_trainer", { _campaign: campaignId, _name: "Gary" })).data
+		await dm.from("campaign_pokemon").insert([pokemonRow(garyTrainer, { species_id: "eevee" }), pokemonRow(garyTrainer, { species_id: "mew", location: "box" })])
+		const ashDex = (await ash.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex
+		expect(ashDex.seen).toContain("eevee")
+		expect(ashDex.seen).not.toContain("mew")
+	})
+
+	test("using an item decreases it automatically and applies its effect to your Pokémon", async () => {
+		await dm.from("campaign_inventory").upsert({ trainer_id: mistyTrainer, item_id: "potion", quantity: 2 })
+		await dm.from("campaign_pokemon").update({ hp_current: 5, status: ["poisoned", "confused"] }).eq("id", mistyMon)
+		expect((await misty.rpc("use_item", { _trainer: mistyTrainer, _item: "potion", _target: mistyMon, _heal: 7 })).data).toBe(1)
+		expect((await service.from("campaign_pokemon").select("hp_current").eq("id", mistyMon).single()).data!.hp_current).toBe(12)
+		await dm.from("campaign_inventory").upsert({ trainer_id: mistyTrainer, item_id: "antidote", quantity: 1 })
+		expect((await misty.rpc("use_item", { _trainer: mistyTrainer, _item: "antidote", _target: mistyMon, _cure: ["poisoned", "badly-poisoned"] })).data).toBe(0)
+		expect((await service.from("campaign_pokemon").select("status").eq("id", mistyMon).single()).data!.status).toEqual(["confused"])
+		expect((await misty.from("campaign_inventory").select().eq("trainer_id", mistyTrainer).eq("item_id", "antidote")).data).toHaveLength(0)
+		expect((await ash.rpc("use_item", { _trainer: mistyTrainer, _item: "potion" })).error).not.toBeNull()
+		expect((await misty.rpc("use_item", { _trainer: mistyTrainer, _item: "potion", _target: ashMon, _heal: 5 })).error).not.toBeNull()
+	})
+})
