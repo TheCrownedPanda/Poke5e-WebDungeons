@@ -12,6 +12,7 @@ export type AuditRow = {
 export type CampaignSettingsRow = {
 	partySize: number, boxSize: number, shinyOdds: number, edition: "2018" | "2024", startingMoney: number,
 	playerVisibility: "full" | "summary" | "none",
+	trainerLeveling: "pokemon-levels" | "pokedex" | "milestone",
 }
 
 let channelSeq = 0

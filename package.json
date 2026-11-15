@@ -28,7 +28,8 @@
 		"services:stop": "supabase stop && docker compose down",
 		"machine-translate": "inlang machine translate --project project.inlang",
 		"localization:canonical": "node scripts/localization/generate-canonical-names.mjs",
-		"dev:lan": "vite dev --host 0.0.0.0 --port 3000"
+		"dev:lan": "vite dev --host 0.0.0.0 --port 3000",
+		"companion:sync-data": "node scripts/companion/sync-reference-data.mjs"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.39.5",

@@ -4,7 +4,8 @@
 import { browser } from "$app/environment"
 import type { GameData } from "./gameData"
 import { loadGameData } from "./gameData"
-import { repo, type TrainerRow } from "./repo"
+import { repo, type TrainerProgress, type TrainerRow } from "./repo"
+import { applyLevelUp, type LevelUpChoices } from "./levelup"
 import { friendlyError } from "./supabase"
 import {
 	addCaughtPokemon, applyDamage, catchDc, filterPool, heal, movePokemon, pick, rollPokemon, type Location,
@@ -241,6 +242,45 @@ class Game {
 			await repo.setPokedex(t.id, next.pokedex)
 		}, message)
 		return placedIn
+	}
+
+	// ---------- level up (2024 rules; the server re-checks every choice) ----------
+	/** Returns the error text, or null when the level-up was saved. */
+	async levelUpPokemon(p: OwnedPokemon, choices: LevelUpChoices): Promise<string | null> {
+		if (!this.data || !this.trainer) return "Not loaded."
+		const before = $state.snapshot(p) as OwnedPokemon
+		const r = applyLevelUp(before, choices, { species: this.species, evolutions: this.data.evolutions })
+		if (r.errors.length && !this.isDm) return r.errors.join(" ")
+		try {
+			await repo.levelUpPokemon(p.id, { speciesId: choices.speciesId, hpGain: r.hpGain, attributes: choices.attributes, moves: r.pokemon.moves, abilityId: choices.abilityId })
+		} catch (e) {
+			return friendlyError(e)
+		}
+		const evolved = choices.speciesId !== before.speciesId
+		const name = this.pokemonName(before)
+		this.record(evolved
+			? `${name} evolved into ${this.species(choices.speciesId)?.name} and reached level ${r.pokemon.level}!`
+			: `${name} grew to level ${r.pokemon.level}!`)
+		await this.refresh()
+		return null
+	}
+
+	async trainerProgress(): Promise<TrainerProgress | null> {
+		if (!this.trainer) return null
+		try { return await repo.trainerProgress(this.trainer.id) } catch { return null }
+	}
+
+	async levelUpTrainer(): Promise<string | null> {
+		const t = this.trainer
+		if (!t) return "Not loaded."
+		try {
+			const level = await repo.levelUpTrainer(t.id)
+			this.record(`${t.name} reached trainer level ${level}!`)
+			await this.refresh()
+			return null
+		} catch (e) {
+			return friendlyError(e)
+		}
 	}
 
 	// ---------- encounters (DM preview until server-side encounters land) ----------

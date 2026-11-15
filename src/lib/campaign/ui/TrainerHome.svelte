@@ -2,6 +2,8 @@
 	import { game } from "../store.svelte"
 	import { spriteOf } from "../gameData"
 	import DmTools from "./DmTools.svelte"
+	import { TRAINER_LEVELS_2024 } from "../levelup"
+	import type { TrainerProgress } from "../repo"
 
 	let biome = $state("forest")
 	let level = $state(2)
@@ -11,6 +13,20 @@
 	let lead = $derived(game.party[0])
 	let leadSpecies = $derived(lead ? game.species(lead.speciesId) : undefined)
 	let recent = $derived([...game.log].reverse().slice(0, 8))
+
+	// Trainer level progress, re-read whenever the trainer's data changes (levels, Pokédex, Pokémon levels).
+	let progress = $state<TrainerProgress | null>(null)
+	let levelMsg = $state<string | null>(null)
+	$effect(() => {
+		void game.trainer
+		game.trainerProgress().then((p) => progress = p)
+	})
+	let next = $derived(TRAINER_LEVELS_2024.find((r) => r.level === (game.trainer?.level ?? 0) + 1))
+	const methodLabel = { "pokemon-levels": "Pokémon levels", pokedex: "Pokédex entries", milestone: "Milestones" }
+	const levelUp = async () => {
+		levelMsg = await game.levelUpTrainer()
+		if (!levelMsg && next) levelMsg = `New at level ${next.level}: ${next.features.join(", ")}. Pokéslots ${next.pokeslots}, max SR ${next.maxSr}.`
+	}
 </script>
 
 <section class="home">
@@ -29,6 +45,20 @@
 			{/if}
 			<p class="px meta">Trainer Lv {game.trainer?.level} · ₽{game.trainer?.money.toLocaleString()}</p>
 			<p class="px meta">Dex {game.trainer?.pokedex.caught.length} caught / {game.trainer?.pokedex.seen.length} seen</p>
+			{#if progress && progress.level < 20}
+				<div class="tl">
+					{#if progress.method === "milestone"}
+						<span class="px meta">Levels at milestones (DM)</span>
+					{:else}
+						<span class="px meta">{methodLabel[progress.method]} {progress.current}/{progress.target} → Lv {progress.level + 1}</span>
+						<div class="track"><div class="fill" style:width="{Math.min(100, (progress.current ?? 0) / (progress.target ?? 1) * 100)}%"></div></div>
+					{/if}
+					{#if progress.ready || game.isDm}
+						<button class="btn gold small" onclick={levelUp}>{progress.ready ? "Level up!" : "Level up (DM)"}</button>
+					{/if}
+				</div>
+			{/if}
+			{#if levelMsg}<p class="lvmsg">{levelMsg}</p>{/if}
 		</div>
 	</div>
 
@@ -75,6 +105,11 @@
 	.name { all: unset; cursor: text; font-size: 22px; font-weight: 800; }
 	.name:hover { text-decoration: underline dotted; }
 	.meta { margin: 0; font-size: 8px; color: var(--g-muted); }
+	.tl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 4px; }
+	.tl .track { flex: 1; min-width: 80px; height: 6px; background: #0b0d14; border: 2px solid var(--g-edge); border-radius: 3px; overflow: hidden; }
+	.tl .fill { height: 100%; background: var(--g-gold); }
+	.small { min-height: 32px; padding: 6px 10px; font-size: 8px; }
+	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 
 	.explore .hint { margin: 10px 12px 0; color: var(--g-muted); font-size: 13px; }
 	.tag { font-size: 7px; color: var(--g-gold); }

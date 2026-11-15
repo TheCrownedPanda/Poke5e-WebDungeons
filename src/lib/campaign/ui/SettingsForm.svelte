@@ -12,8 +12,10 @@
 	<label><span class="px">PC box size</span><input type="number" min="6" max="60" bind:value={settings.boxSize} /></label>
 	<label><span class="px">Starting money</span><input type="number" min="0" bind:value={settings.startingMoney} /></label>
 	<label><span class="px">Shiny odds 1 in</span><input type="number" min="1" bind:value={settings.shinyOdds} /></label>
-	<label><span class="px">XP rules</span>
-		<select bind:value={settings.edition}><option value="2024">2024 formula</option><option value="2018">2018 table</option></select>
+	<label><span class="px">Trainers level by</span>
+		<select bind:value={settings.trainerLeveling}>
+			<option value="pokemon-levels">Total Pokémon levels</option><option value="pokedex">Pokédex entries</option><option value="milestone">Milestones (DM)</option>
+		</select>
 	</label>
 	<label><span class="px">Players see others</span>
 		<select bind:value={settings.playerVisibility}>

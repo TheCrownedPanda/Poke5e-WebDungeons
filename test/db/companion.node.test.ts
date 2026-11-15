@@ -394,3 +394,90 @@ test("a DM can delete a whole campaign with trainers, Pokémon and history", asy
 	expect(del.data).toHaveLength(1)
 	expect((await service.from("campaign_pokemon").select("id").eq("campaign_id", id)).data).toHaveLength(0)
 })
+
+describe("level up (phase 5, 2024 rules)", () => {
+	// Needs `pnpm companion:sync-data` (species + evolutions in the database).
+	let eevee: string
+	const eeveeRow = () => pokemonRow(ashTrainer, {
+		species_id: "eevee", level: 7, exp: 0, hp_max: 40, hp_current: 40, location: "box",
+		attributes: { str: 13, dex: 14, con: 11, int: 6, wis: 11, cha: 12 }, ability_id: "run-away",
+		moves: [{ moveId: "tackle", ppUsed: 2 }, { moveId: "growl", ppUsed: 0 }],
+	})
+	const espeonChoices = (id: string) => ({
+		_pokemon: id, _species: "espeon", _hp_gain: 30,
+		_attributes: { str: 13, dex: 18, con: 12, int: 8, wis: 17, cha: 16 },
+		_moves: [{ moveId: "tackle", ppUsed: 2 }, { moveId: "growl", ppUsed: 0 }], _ability: "synchronize",
+	})
+
+	beforeAll(async () => {
+		const { count } = await service.from("game_species").select("id", { count: "exact", head: true })
+		if (!count) throw new Error("Run `pnpm companion:sync-data` first.")
+		eevee = (await dm.from("campaign_pokemon").insert(eeveeRow()).select("id").single()).data!.id
+	})
+
+	test("a player can't level up without the XP", async () => {
+		expect((await ash.rpc("level_up_pokemon", espeonChoices(eevee))).error?.message).toMatch(/Needs 30000 XP/)
+	})
+
+	test("the worked example: Eevee 7 → Espeon 8 is accepted for the player", async () => {
+		await dm.from("campaign_pokemon").update({ exp: 30000 }).eq("id", eevee)
+		const res = await ash.rpc("level_up_pokemon", espeonChoices(eevee))
+		expect(res.error).toBeNull()
+		const p = (await ash.from("campaign_pokemon").select("*").eq("id", eevee).single()).data!
+		expect(p).toMatchObject({ species_id: "espeon", level: 8, hp_max: 70, hp_current: 70, ability_id: "synchronize" })
+		expect(p.attributes.dex).toBe(18)
+		// and it was logged with the player as the actor
+		const log = (await dm.from("campaign_audit").select("actor, summary").eq("table_name", "campaign_pokemon").order("id", { ascending: false }).limit(1).single()).data!
+		expect(log.actor).toBe(ashId)
+		expect(log.summary).toMatch(/level 7 → 8/)
+	})
+
+	test("cheating is refused: too much HP, too many points, unlearnable moves, wrong evolution, wrong ability", async () => {
+		const id = (await dm.from("campaign_pokemon").insert({ ...eeveeRow(), exp: 30000 }).select("id").single()).data!.id
+		const base = espeonChoices(id)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _hp_gain: 35 })).error?.message).toMatch(/HP gain/)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _attributes: { ...base._attributes, str: 15 } })).error?.message).toMatch(/points available/)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _attributes: { ...base._attributes, dex: 21, wis: 13 } })).error?.message).toMatch(/above 20/)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _moves: [{ moveId: "psychic", ppUsed: 0 }, { moveId: "growl", ppUsed: 0 }] })).error?.message).toMatch(/can't learn psychic/)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _species: "mewtwo" })).error?.message).toMatch(/cannot evolve/)
+		expect((await ash.rpc("level_up_pokemon", { ...base, _ability: "magic-bounce" })).error?.message).toMatch(/abilities/)
+		// someone else can't level your Pokémon
+		expect((await misty.rpc("level_up_pokemon", base)).error?.message).toMatch(/Not your/)
+	})
+
+	test("the DM can override (no XP, any choice)", async () => {
+		const id = (await dm.from("campaign_pokemon").insert(eeveeRow()).select("id").single()).data!.id
+		expect((await dm.rpc("level_up_pokemon", { ...espeonChoices(id), _hp_gain: 99 })).error).toBeNull()
+	})
+
+	test("trainer levels by total Pokémon levels: the Renibel example from the rules", async () => {
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		await signUp(`renibel_${run}`, code)
+		const renibel = await signedIn(`renibel_${run}`)
+		const id = (await renibel.rpc("create_my_trainer", { _campaign: campaignId, _name: "Renibel" })).data as string
+		await dm.from("campaign_trainers").update({ level: 4 }).eq("id", id)
+		const mons = (await dm.from("campaign_pokemon").insert([4, 4, 3, 2].map((level, i) => pokemonRow(id, { level, slot: i }))).select("id, level")).data!
+		// Level 4 = 3 Pokéslots: 4 + 4 + 3 = 11, needs 12 for level 5
+		let prog = (await renibel.rpc("trainer_level_progress", { _trainer: id })).data
+		expect(prog).toMatchObject({ method: "pokemon-levels", current: 11, target: 12, ready: false })
+		expect((await renibel.rpc("level_up_trainer", { _trainer: id })).error?.message).toMatch(/Not ready: 11 of 12/)
+		await dm.from("campaign_pokemon").update({ level: 5 }).eq("id", mons[0].id)
+		expect((await renibel.rpc("level_up_trainer", { _trainer: id })).data).toBe(5)
+		// Level 5 = 4 Pokéslots: 5 + 4 + 3 + 2 = 14
+		prog = (await renibel.rpc("trainer_level_progress", { _trainer: id })).data
+		expect(prog).toMatchObject({ current: 14, target: 20, ready: false })
+		expect((await misty.rpc("level_up_trainer", { _trainer: id })).error).not.toBeNull()
+	})
+
+	test("Pokédex and milestone methods; the DM can always level a trainer", async () => {
+		const settings = (await dm.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		await dm.from("campaigns").update({ settings: { ...settings, trainerLeveling: "pokedex" } }).eq("id", campaignId)
+		await dm.from("campaign_trainers").update({ level: 1, pokedex: { seen: [], caught: ["a", "b", "c", "d", "e", "f", "g", "h"] } }).eq("id", mistyTrainer)
+		expect((await misty.rpc("trainer_level_progress", { _trainer: mistyTrainer })).data).toMatchObject({ method: "pokedex", current: 8, target: 8, ready: true })
+		expect((await misty.rpc("level_up_trainer", { _trainer: mistyTrainer })).data).toBe(2)
+		await dm.from("campaigns").update({ settings: { ...settings, trainerLeveling: "milestone" } }).eq("id", campaignId)
+		expect((await misty.rpc("level_up_trainer", { _trainer: mistyTrainer })).error?.message).toMatch(/milestones/)
+		expect((await dm.rpc("level_up_trainer", { _trainer: mistyTrainer })).data).toBe(3)
+		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
+	})
+})

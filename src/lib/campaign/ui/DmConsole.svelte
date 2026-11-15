@@ -16,7 +16,7 @@
 	let newItem = $state("")
 	let newQty = $state(1)
 	let message = $state<string | null>(null)
-	let settings = $derived<CampaignSettingsRow>({ ...DEFAULT_SETTINGS, startingMoney: 0, playerVisibility: "summary", ...(s.current?.campaigns.settings ?? {}) } as CampaignSettingsRow)
+	let settings = $derived<CampaignSettingsRow>({ ...DEFAULT_SETTINGS, startingMoney: 0, playerVisibility: "summary", trainerLeveling: "pokemon-levels", ...(s.current?.campaigns.settings ?? {}) } as CampaignSettingsRow)
 
 	$effect(() => {
 		if (s.currentId) void c.open(s.currentId)

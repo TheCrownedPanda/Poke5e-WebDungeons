@@ -17,6 +17,8 @@ export type PokemonRow = {
 	location: "party" | "box" | "none", box: number, slot: number, source_ref: string | null,
 }
 
+export type TrainerProgress = { method: "pokemon-levels" | "pokedex" | "milestone", level: number, current: number | null, target: number | null, ready: boolean }
+
 export type InventoryRow = { trainer_id: string, item_id: string, quantity: number }
 
 export function rowToPokemon(r: PokemonRow): OwnedPokemon {
@@ -114,6 +116,18 @@ export const repo = {
 	/** DM: add a Pokémon to a trainer at a location. */
 	async addPokemon(p: OwnedPokemon, campaignId: string, trainerId: string, at: { location: "party" | "box", box: number, slot: number }): Promise<void> {
 		must(await db.from("campaign_pokemon").insert({ ...pokemonToRow(p, campaignId, trainerId), ...at }))
+	},
+
+	async levelUpPokemon(id: string, c: { speciesId: string, hpGain: number, attributes: Attributes, moves: KnownMove[], abilityId: string }): Promise<void> {
+		must(await db.rpc("level_up_pokemon", { _pokemon: id, _species: c.speciesId, _hp_gain: c.hpGain, _attributes: c.attributes, _moves: c.moves, _ability: c.abilityId }))
+	},
+
+	async trainerProgress(trainerId: string): Promise<TrainerProgress> {
+		return must(await db.rpc("trainer_level_progress", { _trainer: trainerId }))
+	},
+
+	async levelUpTrainer(trainerId: string): Promise<number> {
+		return must(await db.rpc("level_up_trainer", { _trainer: trainerId }))
 	},
 
 	async setPokedex(trainerId: string, pokedex: Trainer["pokedex"]): Promise<void> {

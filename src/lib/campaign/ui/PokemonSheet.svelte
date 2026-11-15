@@ -6,6 +6,8 @@
 	import HpBar from "./HpBar.svelte"
 	import { typeColor } from "./types"
 	import { Url } from "$lib/site/url"
+	import { canLevelUp, expNeeded } from "../levelup"
+	import LevelUpDialog from "./LevelUpDialog.svelte"
 
 	let { pokemonId, onclose }: { pokemonId: string, onclose: () => void } = $props()
 
@@ -14,6 +16,7 @@
 	let species = $derived(p ? game.species(p.speciesId) : undefined)
 	let ability = $derived(p ? game.data?.abilities.get(p.abilityId) : undefined)
 	let inParty = $derived(game.trainer?.party.includes(pokemonId) ?? false)
+	let leveling = $state(false)
 	let nickname = $derived(p?.nickname ?? "")
 
 	$effect(() => {
@@ -26,7 +29,7 @@
 	const sign = (n: number) => n >= 0 ? `+${n}` : `${n}`
 </script>
 
-<dialog bind:this={dialog} class="sheet game-dialog" onclose={onclose} aria-label="Pokémon summary">
+<dialog bind:this={dialog} class="sheet game-dialog" onclose={() => { if (!leveling) onclose() }} aria-label="Pokémon summary">
 	{#if p && species}
 		<header style:--type={typeColor(species.type[0])}>
 			<div class="art">
@@ -53,6 +56,15 @@
 				<div class="stat"><span class="px">Prof</span><b>+{proficiencyBonus(p.level)}</b></div>
 			</div>
 			<HpBar current={p.hp.current} max={p.hp.max} />
+			{#if p.level < 20}
+				{@const lo = expNeeded(p.level)}
+				{@const hi = expNeeded(p.level + 1)}
+				<div class="xp">
+					<span class="px">EXP</span>
+					<div class="track"><div class="fill" style:width="{Math.min(100, Math.max(0, (p.exp - lo) / (hi - lo) * 100))}%"></div></div>
+					<span class="px nums">{p.exp.toLocaleString()}/{hi.toLocaleString()}</span>
+				</div>
+			{/if}
 
 			<div class="attrs">
 				{#each ATTRIBUTES as a (a)}
@@ -90,6 +102,9 @@
 		</div>
 
 		<footer>
+			{#if p.level < 20 && (canLevelUp(p) || game.isDm)}
+				<button class="btn gold levelup" onclick={() => { leveling = true; dialog.close() }}>{canLevelUp(p) ? "Level up!" : "Level up (DM)"}</button>
+			{/if}
 			{#if inParty}
 				<button class="btn" onclick={() => { game.move(p!.id, { area: "box", box: 0 }); dialog.close() }}>Send to PC</button>
 			{:else}
@@ -99,6 +114,8 @@
 		</footer>
 	{/if}
 </dialog>
+
+{#if leveling && p}<LevelUpDialog pokemon={p} onclose={() => { leveling = false; dialog.showModal() }} />{/if}
 
 <style>
 	.game-dialog {
@@ -164,6 +181,14 @@
 	.detail { color: var(--g-muted); font-size: 13px; }
 	.pp { font-size: 8px; color: var(--g-gold); align-self: center; }
 
-	footer { display: flex; gap: 8px; padding: 12px; border-top: 2px solid var(--g-edge); }
+	.xp { display: flex; align-items: center; gap: 6px; }
+	.xp > span:first-child { font-size: 8px; color: var(--g-sky); }
+	.xp .track { flex: 1; height: 6px; background: #0b0d14; border: 2px solid var(--g-edge); border-radius: 3px; overflow: hidden; }
+	.xp .fill { height: 100%; background: var(--g-sky); }
+	.xp .nums { font-size: 7px; color: var(--g-muted); }
+	.levelup { animation: pulse 1s steps(2) infinite; }
+	@keyframes pulse { 50% { filter: brightness(1.3); } }
+	@media (prefers-reduced-motion: reduce) { .levelup { animation: none; } }
+	footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 2px solid var(--g-edge); }
 	footer .btn { flex: 1; text-align: center; text-decoration: none; display: grid; place-items: center; }
 </style>
