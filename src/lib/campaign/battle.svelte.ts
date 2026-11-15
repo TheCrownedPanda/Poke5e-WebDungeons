@@ -33,7 +33,7 @@ export const initiativeMod = (attrs: Pick<Attributes, "dex"> | { dex: number }) 
 
 /** Initiative order: highest total first; Pokémon still waiting on a roll go last in listed order. */
 export function initiativeOrder(entries: InitiativeEntry[]): InitiativeEntry[] {
-	return entries.map((e, i) => ({ e, i }))
+	return entries.map((e, i) => ({ e, i })).filter(({ e }) => !!e?.pokemonId)
 		.sort((a, b) => (b.e.total ?? -Infinity) - (a.e.total ?? -Infinity) || a.i - b.i)
 		.map(({ e }) => e)
 }

@@ -2,8 +2,9 @@
 // layout viewport (meta viewport width = device width ÷ scale), so the browser draws everything larger and the
 // layout reflows; popups and full-screen views keep fitting the screen. Desktop browsers ignore the meta viewport,
 // so on computers the browser's own zoom (Ctrl +/−) is the way to resize.
-// Saved per device. "auto" = up to 115% on tablets (touch screen at least 700 px on its short side), 100% elsewhere;
-// auto never shrinks the layout below the tablet breakpoint (761 px), so an iPad in portrait keeps its usual layout.
+// Saved per device. "auto" = the device's own size (no change). It used to enlarge tablets automatically, but older
+// iPads (owner: "iPad generation 5 screen scaling weird") handle a resized viewport badly, especially when rotated, so
+// enlarging is now only done when someone picks 115% or 130%.
 
 export type UiScale = "auto" | "100" | "115" | "130"
 export const UI_SCALES: { id: UiScale, label: string }[] = [
@@ -11,13 +12,10 @@ export const UI_SCALES: { id: UiScale, label: string }[] = [
 ]
 const KEY = "poke-dungeons:ui-scale"
 
-const TABLET_MIN = 761
-
 /** The zoom factor for a choice on a device (width = CSS px across the screen in its current orientation). */
 export function scaleFor(choice: UiScale, device: { coarse: boolean, shortSide: number, width: number }): number {
-	if (choice !== "auto") return Number(choice) / 100
-	if (!device.coarse || device.shortSide < 700) return 1
-	return device.width >= TABLET_MIN ? Math.max(1, Math.min(1.15, device.width / TABLET_MIN)) : 1.15
+	void device
+	return choice === "auto" ? 1 : Number(choice) / 100
 }
 
 /** Meta viewport content for a scale (device width = CSS px width of the screen in its current orientation). */

@@ -46,9 +46,13 @@
 	let me = $derived(myActiveId && myTrainer ? myTrainer.pokemon[myActiveId] : undefined)
 	let myOut = $derived(myActiveIds.flatMap((id) => myTrainer?.pokemon[id] ? [myTrainer.pokemon[id]] : []))
 	/** an NPC trainer's Pokémon still in its Poké Ball (players don't see these; the DM sees them dimmed) */
+	const alive = (x: EnemyView) => hasHp(x.hp) ? x.hp.current > 0 : !x.hp.fainted
+	/** Pokémon armour class (from its species) */
+	const acOf = (speciesId: string) => game.species(speciesId)?.ac
 	const inReserve = (x: EnemyView) => !!e?.npc_trainer_id && x.trainerId === e.npc_trainer_id && !(e.active[e.npc_trainer_id] ?? []).includes(x.id)
 	let enemies = $derived((v?.enemies ?? []).filter((x) => !x.caught && !x.fled && !inReserve(x)))
-	let fieldEnemies = $derived((v?.enemies ?? []).filter((x) => isDm || !inReserve(x)))
+	/** on the field: knocked-out, caught and fled Pokémon leave it (for everyone); the DM also sees the NPC's reserve */
+	let fieldEnemies = $derived((v?.enemies ?? []).filter((x) => !x.caught && !x.fled && alive(x) && (isDm || !inReserve(x))))
 	let target = $derived(enemies.find((x) => x.id === targetId) ?? enemies.find((x) => !hasHp(x.hp) ? !x.hp.fainted : x.hp.current > 0) ?? enemies[0])
 	let balls = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).isBall))
 	let medicine = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).targetsPokemon))
@@ -73,7 +77,6 @@
 	let npcParty = $derived((v?.enemies ?? []).filter((x) => npcId && x.trainerId === npcId))
 	/** DM's picks for the NPC's opening Pokémon (in order), before the battle starts */
 	let npcPicks = $state<string[]>([])
-	const alive = (x: EnemyView) => hasHp(x.hp) ? x.hp.current > 0 : !x.hp.fainted
 	/** opposing Pokémon the DM can act with: the NPC's Pokémon out, or every wild Pokémon still in the fight */
 	let actors = $derived(npcId ? enemies.filter((x) => npcActiveIds.includes(x.id)) : enemies.filter(alive))
 	/** trainers in the battle, for the DM's "how many out at once" controls */
@@ -214,7 +217,7 @@
 						<span class="nm">{entryName(en)}</span>
 						{#if isDm}
 							<input class="tot" type="number" value={en.total ?? ""} placeholder="?" aria-label="Initiative total"
-								onchange={(ev) => battle.setInitiative(en.pokemonId, ev.currentTarget.value === "" ? null : Number(ev.currentTarget.value))} />
+								onchange={(ev) => { if (ev.currentTarget.value !== "") battle.setInitiative(en.pokemonId, Number(ev.currentTarget.value)) }} />
 						{:else}
 							<span class="px tot">{en.total ?? "?"}</span>
 						{/if}
@@ -253,7 +256,7 @@
 			{#each fieldEnemies as x (x.id)}
 				<button class="foe" class:selected={target?.id === x.id} class:reserve={inReserve(x)} class:gone={x.caught || x.fled || (hasHp(x.hp) ? x.hp.current === 0 : x.hp.fainted)} class:acting={isDm && acting?.id === x.id} onclick={() => isDm ? (actingId = x.id) : (targetId = x.id)} aria-label="Target {nameOf(x)}">
 					<span class="hud">
-						<span class="row"><b>{nameOf(x)}{x.shiny ? " ✨" : ""}</b><span class="px lv">{x.level != null ? `Lv${x.level}` : "Lv?"}</span></span>
+						<span class="row"><b>{nameOf(x)}{x.shiny ? " ✨" : ""}</b><span class="px lv">{x.level != null ? `Lv${x.level}` : "Lv?"}{#if acOf(x.speciesId)} · AC{acOf(x.speciesId)}{/if}</span></span>
 						{#if hasHp(x.hp)}<HpBar current={x.hp.current} max={x.hp.max} showNumbers={isDm} />{:else}<HpBar current={x.hp.fainted ? 0 : 1} max={1} hidden={!x.hp.fainted} showNumbers={false} />{/if}
 						{#if x.status.length}<span class="status px">{x.status.join(" ")}</span>{/if}
 						{#if x.caught}<span class="px caught">Caught!</span>{/if}{#if x.fled}<span class="px caught">Fled</span>{/if}{#if inReserve(x) && !x.caught}<span class="px who">In reserve</span>{/if}
@@ -287,7 +290,7 @@
 					<div class="ally" class:mine={a.trainerId === myTrainer?.id} class:multi={a.active.length > 1} class:actingme={a.trainerId === myTrainer?.id && p.id === myActiveId && a.active.length > 1}>
 						<button class="mon back" disabled={a.trainerId !== myTrainer?.id} onclick={() => myActingId = p.id} aria-label="Act with {nameOf(p)}"><span class="platform"></span><img class="sprite" src={spriteOf(game.species(p.speciesId), p.shiny)} alt="" width="96" height="96" /></button>
 						<span class="hud">
-							<span class="row"><b>{nameOf(p)}</b><span class="px lv">Lv{p.level}</span></span>
+							<span class="row"><b>{nameOf(p)}</b><span class="px lv">Lv{p.level}{#if acOf(p.speciesId)} · AC{acOf(p.speciesId)}{/if}</span></span>
 							<HpBar current={p.hp.current} max={p.hp.max} />
 							<span class="px who">{a.trainerName}</span>
 						</span>
@@ -340,7 +343,7 @@
 						{@const s = moveSummary(mv, actingMon)}
 						{@const eff = effectiveness(mv.type, allyTarget)}
 						<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); dmUseMove() }}>
-							<p><b>{nameOf(acting)}: {mv.name}</b></p>
+							<p><b>{nameOf(acting)}: {mv.name}</b> <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 							<div class="chips">
 								{#each allyTargets as a (a.id)}
 									<button type="button" class="chip-btn" class:on={allyTarget?.id === a.id} onclick={() => allyTargetId = a.id}>{nameOf(a)} <small>({a.trainerName})</small></button>
@@ -348,7 +351,7 @@
 							</div>
 							<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
 							{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
-							<label>Damage dealt to {allyTarget ? nameOf(allyTarget) : "?"} (0 for a miss)
+							<label>Damage dealt to {allyTarget ? nameOf(allyTarget) : "?"}{#if allyTarget && acOf(allyTarget.speciesId)} (AC {acOf(allyTarget.speciesId)}){/if} (0 for a miss)
 								<!-- svelte-ignore a11y_autofocus -->
 								<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
 							</label>
@@ -396,11 +399,11 @@
 							{@const mv = game.data?.moves.get(km.moveId)}
 							{#if mv}
 								{@const s = moveSummary(mv, actingMon)}
-								<button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+								<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
 									<span class="mv">{mv.name}</span>
 									<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
 									<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
-								</button>
+								</button><button class="mvinfo" onclick={() => popup.open({ kind: "move", id: mv.id })} aria-label="{mv.name} details" title="Move details">?</button></span>
 							{/if}
 						{/each}
 						{#if !(acting.moves ?? []).length}<p class="muted">{nameOf(acting)} knows no moves.</p>{/if}
@@ -482,7 +485,7 @@
 					{@const s = moveSummary(mv, me)}
 					{@const eff = effectiveness(mv.type, target)}
 					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); useMove() }}>
-						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}</p>
+						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}{#if target && acOf(target.speciesId)} <small>(AC {acOf(target.speciesId)})</small>{/if} <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 						<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
 						{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
 						<label>Damage dealt (do the maths at the table; 0 for a miss)
@@ -529,11 +532,11 @@
 						{@const mv = game.data?.moves.get(km.moveId)}
 						{#if mv}
 							{@const s = moveSummary(mv, me)}
-							<button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+							<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
 								<span class="mv">{mv.name}</span>
 								<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
 								<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
-							</button>
+							</button><button class="mvinfo" onclick={() => popup.open({ kind: "move", id: mv.id })} aria-label="{mv.name} details" title="Move details">?</button></span>
 						{/if}
 					{/each}
 				</div>
@@ -660,6 +663,10 @@
 	.mv { font-size: 9px; }
 	.meta { font-family: var(--g-ui); font-size: 12px; }
 	.pp { font-size: 7px; color: var(--g-gold); }
+	.mvwrap { position: relative; display: flex; }
+	.mvwrap .move { flex: 1; padding-right: 30px; }
+	.mvwrap .mvinfo { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--g-line); background: rgb(0 0 0 / 0.45); color: #fff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+	.linkish { background: none; border: 0; padding: 0; color: var(--g-sky, #7cc4ff); text-decoration: underline; cursor: pointer; font: inherit; font-size: 0.85em; }
 	.back { all: unset; cursor: pointer; font-family: var(--g-pixel); font-size: 8px; color: var(--g-muted); padding: 6px 2px; }
 	.prompt { display: flex; flex-direction: column; gap: 8px; }
 	.prompt form { display: flex; flex-direction: column; gap: 8px; }

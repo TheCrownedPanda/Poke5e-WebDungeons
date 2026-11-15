@@ -683,6 +683,52 @@ describe("battles (phase 7) and owner requests", () => {
 		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
 	})
 
+	test("multi-Pokémon battle: a catch or a knock-out takes that Pokémon out of the fight and the turn stays put; an empty total never breaks the order", async () => {
+		const team = ["pidgey", "rattata", "spearow"].map((species_id) => wild({ species_id }))
+		const id = (await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "wild", title: "Grass", participants: [mistyTrainer], status: "active" }, _pokemon: team })).data
+		const mons = (await dm.from("campaign_pokemon").select("id, species_id").eq("encounter_id", id)).data!
+		const [a, b, c] = ["pidgey", "rattata", "spearow"].map((sp) => mons.find((m) => m.species_id === sp)!.id)
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).eq("id", mistyMon)
+		expect((await dm.rpc("start_battle", { _encounter: id })).error).toBeNull()
+		expect((await misty.rpc("switch_pokemon", { _encounter: id, _trainer: mistyTrainer, _pokemon: mistyMon })).error).toBeNull()
+		for (const [p, t] of [[mistyMon, 20], [a, 15], [b, 10], [c, 5]] as const) await dm.rpc("set_initiative", { _encounter: id, _pokemon: p, _total: t })
+		await dm.rpc("next_turn", { _encounter: id }); await dm.rpc("next_turn", { _encounter: id }) // Rattata's turn
+		const read = async () => (await dm.from("campaign_encounters").select("initiative, turn, round, active").eq("id", id).single()).data!
+		/** in turn order (highest total first, no total last) */
+		const ids = (e: { initiative: { pokemonId: string, total: number | null }[] }) =>
+			e.initiative.map((x, i) => ({ x, i })).sort((p, q) => (q.x.total ?? -99) - (p.x.total ?? -99) || p.i - q.i).map(({ x }) => x.pokemonId)
+		// clearing a total keeps the entry (it used to become null and freeze every battle screen)
+		expect((await dm.rpc("set_initiative", { _encounter: id, _pokemon: c, _total: null })).error).toBeNull()
+		let e = await read()
+		expect(e.initiative.every((x: unknown) => x && typeof x === "object")).toBe(true)
+		expect(e.initiative.find((x: { pokemonId: string }) => x.pokemonId === c).total).toBeNull()
+		await dm.rpc("set_initiative", { _encounter: id, _pokemon: c, _total: 5 })
+		// catching Pidgey (ahead of Rattata in the order) keeps it Rattata's turn
+		await dm.from("campaign_inventory").upsert({ trainer_id: mistyTrainer, item_id: "poke-ball", quantity: 1 })
+		expect((await misty.rpc("attempt_capture", { _encounter: id, _trainer: mistyTrainer, _target: a, _ball: "poke-ball", _roll: 40 })).data?.caught).toBe(true)
+		e = await read()
+		expect(ids(e)).toEqual([mistyMon, b, c])
+		expect(e.turn).toBe(1)
+		// Rattata is knocked out on its turn: it leaves, and the turn passes to Spearow
+		await misty.rpc("encounter_damage", { _encounter: id, _target: b, _amount: 99 })
+		e = await read()
+		expect(ids(e)).toEqual([mistyMon, c])
+		expect(e.turn).toBe(1)
+		const v = (await dm.rpc("encounter_view", { _encounter: id })).data
+		expect(v.enemies.map((x: { id: string }) => x.id)).not.toContain(a)
+		// a player's Pokémon that faints leaves the field too, so the player picks the next one
+		await dm.rpc("encounter_damage", { _encounter: id, _target: mistyMon, _amount: 99 })
+		e = await read()
+		expect(e.active[mistyTrainer]).toEqual([])
+		expect(ids(e)).toEqual([c])
+		expect(e.turn).toBe(0)
+		// the DM healing a knocked-out wild Pokémon brings it back into the order
+		await dm.rpc("encounter_damage", { _encounter: id, _target: b, _amount: -5 })
+		expect(ids(await read())).toEqual([c, b])
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).eq("id", mistyMon)
+		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
+	})
+
 	test("per-trainer party size is set by the DM; players cannot change it", async () => {
 		expect((await misty.from("campaign_trainers").update({ party_size: 12 }).eq("id", mistyTrainer)).error).not.toBeNull()
 		await dm.from("campaign_trainers").update({ party_size: 1 }).eq("id", mistyTrainer)

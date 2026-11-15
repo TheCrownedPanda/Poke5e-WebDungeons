@@ -4,10 +4,7 @@
 	import { onMount } from "svelte"
 	import { game } from "$lib/campaign/store.svelte"
 	import PartyPanel from "$lib/campaign/ui/PartyPanel.svelte"
-	import PcPanel from "$lib/campaign/ui/PcPanel.svelte"
-	import BagPanel from "$lib/campaign/ui/BagPanel.svelte"
-	import DexPanel from "$lib/campaign/ui/DexPanel.svelte"
-	import FriendsPanel from "$lib/campaign/ui/FriendsPanel.svelte"
+	import SidePanel, { SIDE_TABS, type SideTab } from "$lib/campaign/ui/SidePanel.svelte"
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
 	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
 	import { battle } from "$lib/campaign/battle.svelte"
@@ -26,10 +23,11 @@
 	import type { OwnedPokemon } from "$lib/campaign/types"
 	import { Url } from "$lib/site/url"
 
-	type SideTab = "pc" | "bag" | "dex" | "friends"
-	type MobileView = "party" | "stage" | "side"
+	type MobileView = "party" | "stage"
 
 	let sideTab = $state<SideTab>("pc")
+	/** PC / Bag / Dex / Friends open on demand instead of always taking a column */
+	let sideOpen = $state(false)
 	let mobileView = $state<MobileView>("stage")
 	let selected = $state<string | null>(null)
 	let menuOpen = $state(false)
@@ -63,12 +61,7 @@
 	})
 
 	const select = (p: OwnedPokemon) => selected = p.id
-	const sideTabs: { id: SideTab, label: string }[] = [
-		{ id: "pc", label: "PC" },
-		{ id: "bag", label: "Bag" },
-		{ id: "dex", label: "Dex" },
-		{ id: "friends", label: "Friends" },
-	]
+	const openSide = (t: SideTab) => { sideTab = t; sideOpen = true }
 </script>
 
 <svelte:head>
@@ -146,22 +139,16 @@
 			<div class="col stage-col">
 				{#if battle.view && !s.isDm}<BattleScreen />{:else}<TrainerHome />{/if}
 			</div>
-
-			<div class="col side-col panel">
-				<div class="tabs" role="tablist">
-					{#each sideTabs as t (t.id)}
-						<button role="tab" class="tab px" aria-selected={sideTab === t.id} onclick={() => sideTab = t.id}>{t.label}</button>
-					{/each}
-				</div>
-				{#if sideTab === "pc"}<PcPanel onselect={select} />{:else if sideTab === "bag"}<BagPanel />{:else if sideTab === "friends"}<FriendsPanel />{:else}<DexPanel />{/if}
-			</div>
 		</main>
 
-		<nav class="mobile-nav" aria-label="Screens">
-			<button class:on={mobileView === "party"} onclick={() => mobileView = "party"}><span class="ico">◓</span><span class="px">Party</span></button>
-			<button class:on={mobileView === "stage"} onclick={() => mobileView = "stage"}><span class="ico">{battle.view && !s.isDm ? "⚔" : "⌂"}</span><span class="px">{battle.view && !s.isDm ? "Battle" : "Home"}</span></button>
-			<button class:on={mobileView === "side"} onclick={() => mobileView = "side"}><span class="ico">▦</span><span class="px">PC · Bag</span></button>
+		<nav class="dock" aria-label="Screens">
+			<button class="phone" class:on={!sideOpen && mobileView === "party"} onclick={() => { sideOpen = false; mobileView = "party" }}><span class="ico">◓</span><span class="px">Party</span></button>
+			<button class="phone" class:on={!sideOpen && mobileView === "stage"} onclick={() => { sideOpen = false; mobileView = "stage" }}><span class="ico">{battle.view && !s.isDm ? "⚔" : "⌂"}</span><span class="px">{battle.view && !s.isDm ? "Battle" : "Home"}</span></button>
+			{#each SIDE_TABS as t (t.id)}
+				<button class:on={sideOpen && sideTab === t.id} onclick={() => openSide(t.id)}><span class="ico">{t.ico}</span><span class="px">{t.label}</span></button>
+			{/each}
 		</nav>
+		{#if sideOpen}<SidePanel bind:tab={sideTab} onclose={() => sideOpen = false} onselect={select} />{/if}
 	{/if}
 
 	{#if campaignOpen}
@@ -230,32 +217,32 @@
 		flex: 1;
 		min-height: 0;
 		display: grid;
-		grid-template-columns: minmax(250px, 300px) 1fr minmax(280px, 360px);
+		grid-template-columns: minmax(250px, 320px) 1fr;
 		gap: 16px;
 		padding: 16px;
-		max-width: 1500px;
+		max-width: 1280px;
 		width: 100%;
 		margin: 0 auto;
 	}
 	.col { min-height: 0; display: flex; flex-direction: column; }
 	.party-col > :global(*) { flex: 1; }
 	.stage-col { overflow-y: auto; }
-	.side-col { overflow: hidden; }
-	.tabs { display: flex; border-bottom: 2px solid var(--g-edge); }
-	.tab {
-		all: unset;
-		flex: 1;
-		text-align: center;
-		padding: 12px 6px 10px;
-		font-size: 11px !important;
-		cursor: pointer;
-		color: var(--g-muted);
-		border-bottom: 3px solid transparent;
-	}
-	.tab[aria-selected="true"] { color: var(--g-text); border-bottom-color: var(--g-red); background: var(--g-panel-2); }
-	.tab:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
 
-	.mobile-nav { display: none; }
+	/* the dock: PC / Bag / Dex / Friends (plus Party / Home on phones) */
+	.dock {
+		display: flex; justify-content: center; gap: 4px;
+		background: #181c2c; border-top: 2px solid var(--g-edge);
+		padding: 0 8px env(safe-area-inset-bottom);
+	}
+	.dock button {
+		all: unset; display: flex; align-items: center; gap: 8px; padding: 10px 18px;
+		color: var(--g-muted); cursor: pointer; font-size: 9px;
+	}
+	.dock button:hover { color: var(--g-text); background: var(--g-panel-2); }
+	.dock button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
+	.dock .ico { font-size: 18px; line-height: 1; }
+	.dock button.on { color: var(--g-text); box-shadow: inset 0 3px 0 var(--g-red); }
+	.dock .phone { display: none; }
 
 	.loading, .fatal { margin: auto; padding: 20px; }
 	.loading { font-size: 11px; color: var(--g-muted); animation: blink 1s steps(2) infinite; }
@@ -279,7 +266,6 @@
 
 	@media (max-width: 1100px) {
 		.board { grid-template-columns: minmax(230px, 270px) 1fr; }
-		.side-col { grid-column: 1 / -1; min-height: 360px; }
 		.board { overflow-y: auto; }
 	}
 
@@ -289,27 +275,10 @@
 		.board { display: flex; flex-direction: column; padding: 12px 16px; overflow: hidden; }
 		.board > .col { display: none; flex: 1; }
 		.board[data-mobile="party"] > .party-col,
-		.board[data-mobile="stage"] > .stage-col,
-		.board[data-mobile="side"] > .side-col { display: flex; }
-		.mobile-nav {
-			display: grid;
-			grid-template-columns: repeat(3, 1fr);
-			background: #181c2c;
-			border-top: 2px solid var(--g-edge);
-			padding-bottom: env(safe-area-inset-bottom);
-		}
-		.mobile-nav button {
-			all: unset;
-			display: flex;
-			flex-direction: column;
-			align-items: center;
-			gap: 4px;
-			padding: 8px 4px 10px;
-			color: var(--g-muted);
-			cursor: pointer;
-			font-size: 8px;
-		}
-		.mobile-nav .ico { font-size: 20px; line-height: 1; }
-		.mobile-nav button.on { color: var(--g-text); box-shadow: inset 0 3px 0 var(--g-red); }
+		.board[data-mobile="stage"] > .stage-col { display: flex; }
+		.dock { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; padding: 0 0 env(safe-area-inset-bottom); }
+		.dock .phone { display: flex; }
+		.dock button { flex-direction: column; gap: 4px; padding: 8px 2px 10px; font-size: 7px; justify-content: center; }
+		.dock .ico { font-size: 20px; }
 	}
 </style>

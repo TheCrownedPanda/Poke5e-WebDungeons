@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest"
 import { scaleFor, viewportContent } from "../uiScale.svelte"
 
 describe("display size", () => {
-	it("auto enlarges tablets only, keeping the tablet layout in portrait", () => {
-		expect(scaleFor("auto", { coarse: true, shortSide: 820, width: 1180 })).toBe(1.15) // iPad landscape
-		const portrait = scaleFor("auto", { coarse: true, shortSide: 820, width: 820 })
-		expect(portrait).toBeGreaterThan(1)
-		expect(Math.round(820 / portrait)).toBeGreaterThanOrEqual(761) // still the tablet layout
+	it("auto leaves every device at its own size; a chosen size applies everywhere", () => {
+		expect(scaleFor("auto", { coarse: true, shortSide: 768, width: 1024 })).toBe(1) // iPad (5th gen) landscape
+		expect(scaleFor("auto", { coarse: true, shortSide: 768, width: 768 })).toBe(1) // portrait
 		expect(scaleFor("auto", { coarse: true, shortSide: 390, width: 390 })).toBe(1) // phone
-		expect(scaleFor("auto", { coarse: false, shortSide: 1080, width: 1920 })).toBe(1) // computer
+		expect(scaleFor("115", { coarse: true, shortSide: 768, width: 1024 })).toBe(1.15)
 		expect(scaleFor("130", { coarse: true, shortSide: 390, width: 390 })).toBe(1.3)
 	})
 	it("narrows the layout viewport by the scale", () => {
