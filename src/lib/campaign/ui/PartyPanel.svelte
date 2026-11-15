@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { game } from "../store.svelte"
+	import { battle } from "../battle.svelte"
 	import type { OwnedPokemon } from "../types"
 	import PokemonSlot from "./PokemonSlot.svelte"
 	import { DRAG_TYPE, startDrag, readDrag } from "./drag"
@@ -18,11 +19,11 @@
 		e.preventDefault()
 		dropIndex = index
 	}
-	let empties = $derived(Math.max(0, game.settings.partySize - game.party.length))
+	let empties = $derived(Math.max(0, game.partyLimit - game.party.length))
 </script>
 
 <section class="panel party" aria-label="Party">
-	<h2 class="panel-title">Party <span>{game.party.length}/{game.settings.partySize}</span></h2>
+	<h2 class="panel-title">Party <span>{game.party.length}/{game.partyLimit}</span></h2>
 	<ol class="list scroll">
 		{#each game.party as p, i (p.id)}
 			<li
@@ -31,7 +32,7 @@
 				ondragleave={() => dropIndex = null}
 				ondrop={(e) => drop(e, i)}
 			>
-				<PokemonSlot pokemon={p} active={game.encounter?.activePokemonId === p.id} {onselect} ondragstart={startDrag} />
+				<PokemonSlot pokemon={p} active={!!battle.current && Object.values(battle.current.active).includes(p.id)} {onselect} ondragstart={startDrag} />
 			</li>
 		{/each}
 		{#each Array.from({ length: empties }, (_v, n) => n) as i (i)}

@@ -11,6 +11,7 @@
 		type EncounterGroup,
 	} from "../tools/generator"
 	import { buildEncounterPokemon } from "../tools/encounterBuild"
+	import { battle } from "../battle.svelte"
 
 	let { initial = null }: { initial?: GeneratorConfig | null } = $props()
 
@@ -111,6 +112,7 @@
 		busy = false
 		message = r.error ?? (launch ? `Sent to ${participants.length} player${participants.length === 1 ? "" : "s"}.` : "Saved. Launch it from Saved encounters.")
 		if (!r.error) { encounter = []; title = "" }
+		if (!r.error && launch && r.id) await battle.open(r.id)
 	}
 	const saveTable = async () => {
 		if (!tableName.trim()) return message = "Name the table, e.g. Route 1."

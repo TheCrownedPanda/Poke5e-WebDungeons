@@ -7,6 +7,7 @@
 	let speciesQuery = $state("")
 	let level = $state(5)
 	let shiny = $state(false)
+	let giveTo = $state<"party" | "pc">("party")
 	let newOwner = $state("")
 	let newName = $state("")
 
@@ -23,7 +24,7 @@
 	const give = async (e: SubmitEvent) => {
 		e.preventDefault()
 		if (!speciesMatch) return game.notify("Pick a species from the list.")
-		await game.givePokemon(speciesMatch.id, level, { shiny })
+		await game.givePokemon(speciesMatch.id, level, { shiny, to: giveTo })
 		speciesQuery = ""
 		shiny = false
 	}
@@ -52,6 +53,7 @@
 			<div class="line">
 				<input list="dm-species" bind:value={speciesQuery} placeholder="Species" aria-label="Species" required />
 				<input type="number" min="1" max="20" bind:value={level} aria-label="Level" class="lvl" />
+				<select bind:value={giveTo} aria-label="Send to" class="to"><option value="party">Party</option><option value="pc">PC</option></select>
 				<label class="check"><input type="checkbox" bind:checked={shiny} /> ★</label>
 				<button class="btn mint">Give</button>
 			</div>
@@ -83,5 +85,6 @@
 	.line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 	.line input:not(.lvl):not([type="checkbox"]), .line select { flex: 1; min-width: 120px; }
 	.lvl { width: 70px; }
+	.line select.to { flex: 0 0 auto; min-width: 0; width: 90px; }
 	.check { display: flex; align-items: center; gap: 4px; color: var(--g-gold); }
 </style>

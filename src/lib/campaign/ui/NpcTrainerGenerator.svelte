@@ -9,6 +9,7 @@
 	import { buildNpcTeam, rollPrizeMoney, type NpcTeam } from "../tools/encounterBuild"
 	import { TYPES } from "../tools/generator"
 	import { friendlyError } from "../supabase"
+	import { battle } from "../battle.svelte"
 
 	let name = $state("")
 	let trainerClass = $state("")
@@ -48,6 +49,7 @@
 			}, $state.snapshot(team.pokemon), npcId)
 			message = r.error ?? (launch ? `${full} challenges ${participants.length} player${participants.length === 1 ? "" : "s"}!` : `${full} saved for later.`)
 			if (!r.error) team = null
+			if (!r.error && launch && r.id) await battle.open(r.id)
 		} catch (e) {
 			message = friendlyError(e)
 		}

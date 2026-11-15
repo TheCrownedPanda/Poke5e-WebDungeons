@@ -6,7 +6,7 @@
 	import { spriteOf } from "../gameData"
 	import type { OwnedPokemon } from "../types"
 
-	let { onroll }: { onroll: (config: GeneratorConfig) => void } = $props()
+	let { onroll, onrun }: { onroll: (config: GeneratorConfig) => void, onrun: (id: string) => void } = $props()
 
 	let open = $state<string | null>(null)
 	let preview = $state<OwnedPokemon[]>([])
@@ -20,7 +20,10 @@
 		preview = await es.pokemonOf(e.id)
 		picking[e.id] ??= e.participants.length ? [...e.participants] : playerTrainers.map((t) => t.id)
 	}
-	const launch = (e: EncounterRow) => es.update(e.id, { status: "active", participants: picking[e.id] ?? [] })
+	const launch = async (e: EncounterRow) => {
+		await es.update(e.id, { status: "active", participants: picking[e.id] ?? [] })
+		onrun(e.id)
+	}
 	const end = (e: EncounterRow) => es.update(e.id, { status: "ended" })
 	const remove = async (e: EncounterRow) => {
 		if (confirm(`Delete “${e.title}”? Its unowned Pokémon will be removed by Clean Up.`)) await es.remove(e.id)
@@ -58,7 +61,7 @@
 								{/if}
 								<div class="row">
 									{#if st === "draft"}<button class="btn mint small" disabled={!(picking[e.id]?.length)} onclick={() => launch(e)}>▶ Launch</button>{/if}
-									{#if st === "active"}<button class="btn gold small" onclick={() => end(e)}>■ End</button>{/if}
+									{#if st === "active"}<button class="btn red small" onclick={() => onrun(e.id)}>⚔ Run battle</button><button class="btn ghost small" onclick={() => end(e)} title="End without awards">■ End</button>{/if}
 									{#if st === "ended"}<button class="btn small" onclick={() => es.update(e.id, { status: "draft" })}>↺ Reuse</button>{/if}
 									<button class="btn ghost small" onclick={() => remove(e)}>Delete</button>
 								</div>

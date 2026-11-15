@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { game } from "../store.svelte"
 	import { spriteOf } from "../gameData"
-	import { Url } from "$lib/site/url"
+	import { popup } from "../popup.svelte"
 
 	let filter = $state<"all" | "seen" | "caught">("seen")
 	let dex = $derived(game.trainer?.pokedex ?? { seen: [], caught: [] })
@@ -26,11 +26,11 @@
 		{#each list as s (s.id)}
 			{@const seen = dex.seen.includes(s.id)}
 			<li>
-				<a href={Url.pokemon(s.id)} target="_blank" rel="noreferrer" class:unseen={!seen} title={seen ? s.name : "???"}>
+				<button onclick={() => popup.open({ kind: "species", id: s.id })} class:unseen={!seen} title={seen ? s.name : "???"}>
 					<img class="sprite" src={spriteOf(s, false)} alt="" width="96" height="96" loading="lazy" />
 					<span class="num px">#{String(s.number).padStart(3, "0")}</span>
 					{#if dex.caught.includes(s.id)}<span class="caught" aria-label="Caught">●</span>{/if}
-				</a>
+				</button>
 			</li>
 		{/each}
 	</ul>
@@ -43,7 +43,7 @@
 	.tabs { display: flex; gap: 6px; }
 	.tabs .btn { flex: 1; min-height: 34px; padding: 6px; font-size: 8px; }
 	.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
-	.grid a { position: relative; display: block; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 4px; aspect-ratio: 1; }
+	.grid button { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; position: relative; display: block; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 4px; aspect-ratio: 1; }
 	.grid img { width: 100%; height: auto; }
 	.unseen img { filter: brightness(0) opacity(0.5); }
 	.num { position: absolute; bottom: 2px; left: 3px; font-size: 6px; color: var(--g-muted); }

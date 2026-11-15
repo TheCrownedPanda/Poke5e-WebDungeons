@@ -11,6 +11,9 @@
 	import NpcTrainerGenerator from "./NpcTrainerGenerator.svelte"
 	import SavedEncounters from "./SavedEncounters.svelte"
 	import { encounterState, type GeneratorConfig } from "../encounters.svelte"
+	import { battle } from "../battle.svelte"
+	import BattleScreen from "./BattleScreen.svelte"
+	const runBattle = async (id: string) => { await battle.open(id) }
 
 	let tab = $state<"campaign" | "encounters">("campaign")
 	let genConfig = $state<GeneratorConfig | null>(null)
@@ -95,6 +98,14 @@
 </div>
 
 {#if tab === "encounters"}
+{#if battle.view}
+<div class="console">
+	<section class="panel battle-col">
+		<h2 class="panel-title">Battle <button class="btn ghost back" onclick={() => battle.open(null)}>◀ Back to encounter tools</button></h2>
+		<div class="battle-wrap"><BattleScreen /></div>
+	</section>
+</div>
+{:else}
 <div class="console enc">
 	<section class="panel encounter-gen">
 		<h2 class="panel-title">Pokémon Encounter Generator</h2>
@@ -102,13 +113,14 @@
 	</section>
 	<section class="panel saved-col">
 		<h2 class="panel-title">Encounters</h2>
-		<SavedEncounters onroll={rollTable} />
+		<SavedEncounters onroll={rollTable} onrun={runBattle} />
 	</section>
 	<section class="panel npc-col">
 		<h2 class="panel-title">Trainer Generator</h2>
 		<NpcTrainerGenerator />
 	</section>
 </div>
+{/if}
 {:else}
 <div class="console">
 	{#if c.error}<p class="msg error">{c.error}</p>{/if}
@@ -130,7 +142,7 @@
 				<thead>
 					<tr>
 						<th><input type="checkbox" aria-label="Select all" checked={allChecked} onchange={() => checked = allChecked ? [] : c.trainers.map((t) => t.id)} /></th>
-						<th>Trainer</th><th>Player</th><th>Party</th><th>Lv</th><th>XP</th><th>₽</th>
+						<th>Trainer</th><th>Player</th><th>Party</th><th title="Party size (blank = campaign default)">Slots</th><th>Lv</th><th>XP</th><th>₽</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -144,6 +156,7 @@
 									<img class="sprite" src={spriteOf(game.species(p.species_id), p.shiny)} alt={speciesName(p.species_id)} title="{p.nickname || speciesName(p.species_id)} Lv{p.level}" width="32" height="32" />
 								{/each}
 							</td>
+							<td><input class="n2" type="number" min="1" max="12" value={t.party_size ?? ""} placeholder={String(settings.partySize)} title="Party size for this trainer (blank = campaign default)" onchange={(e) => editTrainer(t.id, { party_size: e.currentTarget.value === "" ? null : num(e) })} /></td>
 							<td><input class="n2" type="number" min="1" max="20" value={t.level} onchange={(e) => editTrainer(t.id, { level: num(e) })} /></td>
 							<td><input class="n5" type="number" min="0" value={t.exp} onchange={(e) => editTrainer(t.id, { exp: num(e) })} /></td>
 							<td><input class="n5" type="number" min="0" value={t.money} onchange={(e) => editTrainer(t.id, { money: num(e) })} /></td>
@@ -246,6 +259,9 @@
 	.tabs-bar button[aria-selected="true"] { color: var(--g-text); border-bottom-color: var(--g-red); }
 	.tabs-bar button:focus-visible { outline: 2px solid var(--g-gold); }
 	.live { color: var(--g-mint); }
+	.battle-col { grid-column: 1 / -1; }
+	.battle-wrap { padding: 10px; min-height: 640px; display: flex; flex-direction: column; }
+	.back { min-height: 30px; padding: 4px 10px; font-size: 8px; }
 	.enc .encounter-gen { grid-column: 1; grid-row: 1 / span 2; }
 	.enc .saved-col { grid-column: 2; }
 	.enc .npc-col { grid-column: 2; }

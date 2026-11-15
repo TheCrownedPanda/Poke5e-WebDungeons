@@ -1,0 +1,422 @@
+<script lang="ts">
+	// Pokémon-games-style battle screen, live for every participant. Players roll at the table and type totals;
+	// the app shows modifiers and hints but never does the player's maths. The DM gets the controls.
+	import { defensiveMultipliers } from "@auroratide/pokemon-types"
+	import { battle, hasHp, initiativeMod, initiativeOrder, type EnemyView } from "../battle.svelte"
+	import { game } from "../store.svelte"
+	import { popup } from "../popup.svelte"
+	import { spriteOf } from "../gameData"
+	import { moveSummary } from "../rules"
+	import { itemEffect } from "../items"
+	import HpBar from "./HpBar.svelte"
+	import { typeColor } from "./types"
+	import BattleAwards from "./BattleAwards.svelte"
+
+	type Menu = "main" | "fight" | "bag" | "pokemon"
+	let menu = $state<Menu>("main")
+	let targetId = $state<string | null>(null)
+	let pendingMove = $state<string | null>(null)
+	let amount = $state<number | null>(null)
+	let initTotal = $state<number | null>(null)
+	let error = $state<string | null>(null)
+	let busy = $state(false)
+	let awardsOpen = $state(false)
+	// capture sequence: aim → (throw anim) → roll → (shake anim) → caught | broke
+	let capture = $state<{ ball: string, target: string, stage: "throw" | "roll" | "shake" | "caught" | "broke", roll: number | null, dc?: number, placed?: string } | null>(null)
+	// DM inputs
+	let hpInput = $state<Record<string, number | null>>({})
+
+	let v = $derived(battle.view)
+	let e = $derived(v?.encounter)
+	let isDm = $derived(game.isDm)
+	let myTrainer = $derived(isDm ? null : game.trainer)
+	let myActiveId = $derived(myTrainer && e ? e.active[myTrainer.id] : undefined)
+	let me = $derived(myActiveId && myTrainer ? myTrainer.pokemon[myActiveId] : undefined)
+	let order = $derived(e ? initiativeOrder(e.initiative) : [])
+	let currentEntry = $derived(order[e?.turn ?? 0])
+	let enemies = $derived((v?.enemies ?? []).filter((x) => !x.caught))
+	let target = $derived(enemies.find((x) => x.id === targetId) ?? enemies.find((x) => !hasHp(x.hp) ? !x.hp.fainted : x.hp.current > 0) ?? enemies[0])
+	let balls = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).isBall))
+	let medicine = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).targetsPokemon))
+	/** my Pokémon still waiting on an initiative total */
+	let needInit = $derived(!isDm && e && e.round > 0 ? e.initiative.filter((x) => x.side === "player" && x.trainerId === myTrainer?.id && x.total == null) : [])
+	let log = $derived((e?.log ?? []).slice(-4))
+
+	const nameOf = (p: { nickname: string | null, speciesId: string }) => p.nickname || game.species(p.speciesId)?.name || p.speciesId
+	const entryName = (en: { pokemonId: string, side: string }) => {
+		const enemy = v?.enemies.find((x) => x.id === en.pokemonId)
+		if (enemy) return nameOf(enemy)
+		const ally = v?.allies.find((a) => a.active?.id === en.pokemonId)?.active
+		if (ally) return nameOf(ally)
+		return "…"
+	}
+	const entrySprite = (en: { pokemonId: string }) => {
+		const enemy = v?.enemies.find((x) => x.id === en.pokemonId)
+		const ally = v?.allies.find((a) => a.active?.id === en.pokemonId)?.active
+		const p = enemy ?? ally
+		return p ? spriteOf(game.species(p.speciesId), p.shiny) : "/missingno.png"
+	}
+	/** Poke5e: vulnerable ×2, resistant ×½, immune, no double weakness (5e rules). The player applies it. */
+	const effectiveness = (moveType: string, enemy: EnemyView | undefined) => {
+		const types = enemy ? game.species(enemy.speciesId)?.type ?? [] : []
+		if (!types.length) return null
+		const m = defensiveMultipliers(types as Parameters<typeof defensiveMultipliers>[0])[moveType as keyof ReturnType<typeof defensiveMultipliers>]
+		if (m === 0) return { label: "Immune: no damage", tone: "immune" }
+		if (m > 1) return { label: "Vulnerable: double the damage", tone: "super" }
+		if (m < 1) return { label: "Resistant: half the damage", tone: "weak" }
+		return null
+	}
+
+	const run = async (p: Promise<{ error?: string }>) => {
+		busy = true
+		error = (await p).error ?? null
+		busy = false
+		return !error
+	}
+	const submitInit = async (pokemonId: string) => {
+		if (initTotal == null) return
+		if (await run(battle.setInitiative(pokemonId, initTotal))) initTotal = null
+	}
+	const useMove = async () => {
+		if (!me || !pendingMove || !target || amount == null) return
+		const mv = game.data?.moves.get(pendingMove)
+		const known = me.moves.find((m) => m.moveId === pendingMove)
+		if (mv && known && known.ppUsed < mv.pp) game.updatePokemon({ ...me, moves: me.moves.map((m) => m.moveId === pendingMove ? { ...m, ppUsed: m.ppUsed + 1 } : m) })
+		if (await run(battle.damage(target.id, Math.max(0, amount), `${nameOf(me)} used ${mv?.name ?? pendingMove}!`))) {
+			pendingMove = null; amount = null; menu = "main"
+		}
+	}
+	const throwBall = (ball: string) => {
+		if (!target) return
+		capture = { ball, target: target.id, stage: "throw", roll: null }
+		setTimeout(() => { if (capture?.stage === "throw") capture = { ...capture, stage: "roll" } }, 1100)
+	}
+	const submitCapture = async () => {
+		if (!capture || capture.roll == null || !game.trainer) return
+		const c = capture
+		capture = { ...c, stage: "shake" }
+		const r = await battle.capture(game.trainer.id, c.target, c.ball, c.roll!)
+		if (r.error) { error = r.error; capture = null; return }
+		// let the three shakes play before revealing the result
+		setTimeout(() => {
+			capture = { ...c, stage: r.data!.caught ? "caught" : "broke", dc: r.data!.dc, placed: r.data!.placed }
+			if (r.data!.caught) void game.refresh()
+		}, 2400)
+	}
+	const switchTo = async (id: string) => {
+		if (!myTrainer) return
+		if (await run(battle.switchTo(myTrainer.id, id))) menu = "main"
+	}
+	const dmHp = async (id: string, heal: boolean) => {
+		const n = hpInput[id]
+		if (!n) return
+		if (await run(battle.damage(id, heal ? -n : n))) hpInput[id] = null
+	}
+</script>
+
+{#if v && e}
+<section class="battle" aria-label="Battle">
+	<header class="strip">
+		<div class="title">
+			<b>{e.title}</b>
+			{#if e.round > 0}<span class="px round">Round {e.round}</span>{/if}
+			{#if e.status === "ended"}<span class="px over">Battle over</span>{/if}
+		</div>
+		{#if e.initiative.length}
+			<ol class="init" aria-label="Initiative order">
+				{#each order as en (en.pokemonId)}
+					<li class:now={en === currentEntry && e.status === "active"} class:enemy={en.side === "enemy"}>
+						<img class="sprite" src={entrySprite(en)} alt="" width="32" height="32" />
+						<span class="nm">{entryName(en)}</span>
+						{#if isDm}
+							<input class="tot" type="number" value={en.total ?? ""} placeholder="?" aria-label="Initiative total"
+								onchange={(ev) => battle.setInitiative(en.pokemonId, ev.currentTarget.value === "" ? null : Number(ev.currentTarget.value))} />
+						{:else}
+							<span class="px tot">{en.total ?? "?"}</span>
+						{/if}
+					</li>
+				{/each}
+			</ol>
+		{/if}
+		{#if isDm && e.status === "active"}
+			<div class="dmrow">
+				{#if !e.initiative.length}
+					<button class="btn red sm" onclick={() => run(battle.start())}>Start battle · roll initiative</button>
+				{:else}
+					<button class="btn ghost sm" onclick={() => battle.nextTurn(-1)}>◀ Prev</button>
+					<button class="btn gold sm" onclick={() => battle.nextTurn(1)}>Next turn ▶</button>
+				{/if}
+				<span class="reveal px">Show players:
+					{#each [["hp", "HP"], ["level", "Level"], ["moves", "Moves"], ["dc", "Catch DC"]] as const as [k, label] (k)}
+						<label><input type="checkbox" checked={e.reveal[k] ?? (k === "hp" || k === "level")} onchange={(ev) => battle.reveal({ [k]: ev.currentTarget.checked })} /> {label}</label>
+					{/each}
+				</span>
+				<button class="btn mint sm" onclick={() => awardsOpen = true}>End battle…</button>
+			</div>
+		{/if}
+	</header>
+
+	<div class="field" data-biome={e.biome ?? "field"}>
+		<div class="enemies">
+			{#if v.npcName}<p class="npc px">{v.npcName}</p>{/if}
+			{#each v.enemies as x (x.id)}
+				<button class="foe" class:selected={target?.id === x.id} class:gone={x.caught || (hasHp(x.hp) ? x.hp.current === 0 : x.hp.fainted)} onclick={() => targetId = x.id} aria-label="Target {nameOf(x)}">
+					<span class="hud">
+						<span class="row"><b>{nameOf(x)}{x.shiny ? " ✨" : ""}</b><span class="px lv">{x.level != null ? `Lv${x.level}` : "Lv?"}</span></span>
+						{#if hasHp(x.hp)}<HpBar current={x.hp.current} max={x.hp.max} showNumbers={isDm} />{:else}<HpBar current={x.hp.fainted ? 0 : 1} max={1} hidden={!x.hp.fainted} showNumbers={false} />{/if}
+						{#if x.status.length}<span class="status px">{x.status.join(" ")}</span>{/if}
+						{#if x.caught}<span class="px caught">Caught!</span>{/if}
+						{#if battle.dcs[x.id] && !x.trainerId && !x.caught}<span class="px dc">Catch DC {battle.dcs[x.id].dc}</span>{/if}
+					</span>
+					<span class="mon" class:absorbed={capture && capture.target === x.id && capture.stage !== "broke"}>
+						<span class="platform"></span>
+						<img class="sprite" src={spriteOf(game.species(x.speciesId), x.shiny)} alt="" width="96" height="96" />
+					</span>
+					{#if capture && capture.target === x.id}
+						<span class="ball {capture.stage}" aria-hidden="true"></span>
+					{/if}
+				</button>
+				{#if isDm}
+					<div class="dmfoe">
+						<input type="number" min="1" placeholder="HP ±" bind:value={hpInput[x.id]} aria-label="Amount" />
+						<button class="btn ghost xs" onclick={() => dmHp(x.id, false)}>Dmg</button>
+						<button class="btn ghost xs" onclick={() => dmHp(x.id, true)}>Heal</button>
+						{#if !x.trainerId && battle.dcs[x.id]}
+							<label class="px">DC <input type="number" min="1" value={battle.dcs[x.id].dc} onchange={(ev) => battle.setDc(x.id, ev.currentTarget.value === "" ? null : Number(ev.currentTarget.value))} /></label>
+							{#if battle.dcs[x.id].override}<button class="btn ghost xs" title="Back to the 2024 formula ({battle.dcs[x.id].auto})" onclick={() => battle.setDc(x.id, null)}>Auto</button>{/if}
+						{/if}
+					</div>
+				{/if}
+			{/each}
+		</div>
+
+		<div class="allies">
+			{#each v.allies as a (a.trainerId)}
+				{#if a.active}
+					<div class="ally" class:mine={a.trainerId === myTrainer?.id}>
+						<span class="mon back"><span class="platform"></span><img class="sprite" src={spriteOf(game.species(a.active.speciesId), a.active.shiny)} alt="" width="96" height="96" /></span>
+						<span class="hud">
+							<span class="row"><b>{nameOf(a.active)}</b><span class="px lv">Lv{a.active.level}</span></span>
+							<HpBar current={a.active.hp.current} max={a.active.hp.max} />
+							<span class="px who">{a.trainerName}</span>
+						</span>
+						{#if isDm}
+							<div class="dmfoe">
+								<input type="number" min="1" placeholder="HP ±" bind:value={hpInput[a.active.id]} aria-label="Amount" />
+								<button class="btn ghost xs" onclick={() => dmHp(a.active!.id, false)}>Dmg</button>
+								<button class="btn ghost xs" onclick={() => dmHp(a.active!.id, true)}>Heal</button>
+							</div>
+						{/if}
+					</div>
+				{/if}
+			{/each}
+		</div>
+	</div>
+
+	<div class="console">
+		<div class="log" aria-live="polite">{#each log as line, i (e.log.length - log.length + i)}<p>{line}</p>{/each}</div>
+
+		<div class="commands">
+			{#if error}<p class="err">{error}</p>{/if}
+			{#if e.status !== "active"}
+				<p class="muted">The battle is over.</p>
+				{#if !isDm}<button class="btn sky" onclick={() => battle.open(null)}>Continue</button>{/if}
+			{:else if isDm}
+				<p class="muted">Players act from their screens. Use the controls above for opponents, HP, DCs and turns.</p>
+			{:else if !e.initiative.length}
+				<p class="muted">Waiting for the DM to start the battle…</p>
+			{:else if needInit.length}
+				{@const en = needInit[0]}
+				{@const p = myTrainer?.pokemon[en.pokemonId]}
+				{#if p}
+					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); submitInit(en.pokemonId) }}>
+						<p><b>Roll initiative for {game.pokemonName(p)}!</b></p>
+						<p class="mod">Initiative modifier: <b class="px">{initiativeMod(p.attributes) >= 0 ? "+" : ""}{initiativeMod(p.attributes)}</b> <small>(DEX {p.attributes.dex})</small></p>
+						<label>What did you get at the table? (your d20 + the modifier)
+							<!-- svelte-ignore a11y_autofocus -->
+							<input type="number" inputmode="numeric" bind:value={initTotal} required autofocus />
+						</label>
+						<button class="btn red" disabled={busy || initTotal == null}>Lock in</button>
+					</form>
+				{/if}
+			{:else if pendingMove && me}
+				{@const mv = game.data?.moves.get(pendingMove)}
+				{#if mv}
+					{@const s = moveSummary(mv, me)}
+					{@const eff = effectiveness(mv.type, target)}
+					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); useMove() }}>
+						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}</p>
+						<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
+						{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
+						<label>Damage dealt (do the maths at the table; 0 for a miss)
+							<!-- svelte-ignore a11y_autofocus -->
+							<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
+						</label>
+						<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || amount == null}>OK</button></div>
+					</form>
+				{/if}
+			{:else if capture}
+				<div class="prompt">
+					{#if capture.stage === "throw"}<p><b>{game.data?.items.get(capture.ball)?.name}, go!</b></p>
+					{:else if capture.stage === "roll"}
+						<form onsubmit={(ev) => { ev.preventDefault(); submitCapture() }}>
+							<p><b>Make your capture roll at the table!</b></p>
+							{#if battle.dcs[capture.target]}<p class="mod">Needed: <b>DC {battle.dcs[capture.target].dc}</b></p>{/if}
+							<label>Your capture roll total
+								<!-- svelte-ignore a11y_autofocus -->
+								<input type="number" inputmode="numeric" bind:value={capture.roll} required autofocus />
+							</label>
+							<button class="btn red" disabled={capture.roll == null}>Throw!</button>
+						</form>
+					{:else if capture.stage === "shake"}<p><b>…</b></p>
+					{:else if capture.stage === "caught"}<p class="win"><b>Gotcha!</b> {capture.placed === "party" ? "It joined your party." : `It was sent to ${capture.placed}.`}</p><button class="btn sky" onclick={() => { capture = null; menu = "main" }}>Continue</button>
+					{:else}<p><b>Oh no! It broke free!</b> {capture.dc ? `(needed ${capture.dc})` : ""}</p><button class="btn sky" onclick={() => { capture = null; menu = "main" }}>Continue</button>{/if}
+				</div>
+			{:else if menu === "main"}
+				{#if currentEntry && currentEntry.trainerId === myTrainer?.id}<p class="yourturn px">Your turn!</p>{/if}
+				<div class="grid2">
+					<button class="btn red" disabled={!me || me.hp.current === 0} onclick={() => menu = "fight"}>Fight</button>
+					<button class="btn gold" onclick={() => menu = "bag"}>Bag</button>
+					<button class="btn mint" onclick={() => menu = "pokemon"}>Pokémon</button>
+					<button class="btn sky" onclick={() => game.notify("Tell your DM you want to run; they end the battle.")}>Run</button>
+				</div>
+			{:else if menu === "fight" && me}
+				<div class="grid2">
+					{#each me.moves as km (km.moveId)}
+						{@const mv = game.data?.moves.get(km.moveId)}
+						{#if mv}
+							{@const s = moveSummary(mv, me)}
+							<button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+								<span class="mv">{mv.name}</span>
+								<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
+								<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
+							</button>
+						{/if}
+					{/each}
+				</div>
+				<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+			{:else if menu === "bag"}
+				<div class="grid2">
+					{#if e.kind === "wild"}
+						{#each balls as b (b.itemId)}
+							<button class="btn" disabled={!target || !!target.trainerId} onclick={() => throwBall(b.itemId)}>{game.data?.items.get(b.itemId)?.name} ×{b.quantity}</button>
+						{/each}
+					{/if}
+					{#each medicine as m (m.itemId)}
+						<button class="btn ghost" onclick={() => popup.open({ kind: "item", id: m.itemId })}>{game.data?.items.get(m.itemId)?.name} ×{m.quantity}</button>
+					{/each}
+					{#if !balls.length && !medicine.length}<p class="muted">Nothing usable in your bag.</p>{/if}
+				</div>
+				{#if e.kind === "trainer"}<p class="muted">You can't catch another trainer's Pokémon.</p>{/if}
+				<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+			{:else if menu === "pokemon"}
+				<div class="grid2">
+					{#each game.party as p (p.id)}
+						<button class="btn" disabled={busy || p.hp.current === 0 || p.id === myActiveId} onclick={() => switchTo(p.id)}>{game.pokemonName(p)} <small>{p.hp.current}/{p.hp.max}</small></button>
+					{/each}
+				</div>
+				<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+			{/if}
+		</div>
+	</div>
+</section>
+
+{#if awardsOpen}<BattleAwards onclose={() => awardsOpen = false} />{/if}
+{/if}
+
+<style>
+	.battle { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: 0; }
+	.strip { background: var(--g-panel); border: 2px solid var(--g-edge); border-bottom: 0; border-radius: 6px 6px 0 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+	.title { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+	.round { font-size: 8px; color: var(--g-gold); }
+	.over { font-size: 8px; color: var(--g-red); }
+	.init { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; overflow-x: auto; }
+	.init li { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 2px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 999px; white-space: nowrap; font-size: 13px; }
+	.init li.enemy { background: color-mix(in srgb, var(--g-red) 18%, var(--g-panel-2)); }
+	.init li.now { box-shadow: 0 0 0 2px var(--g-gold); }
+	.init img { width: 28px; height: 28px; }
+	.tot { font-size: 9px; color: var(--g-gold); }
+	input.tot { width: 52px; min-height: 26px; padding: 2px 4px; font-family: var(--g-ui); font-size: 13px; }
+	.dmrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+	.reveal { font-size: 8px; color: var(--g-muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+	.reveal label { display: flex; gap: 3px; align-items: center; font-family: var(--g-ui); font-size: 12px; color: var(--g-text); }
+	.sm { min-height: 34px; padding: 6px 10px; font-size: 8px; }
+	.xs { min-height: 28px; padding: 2px 6px; font-size: 7px; }
+
+	.field { position: relative; flex: 1; min-height: 300px; display: flex; flex-direction: column; justify-content: space-between; padding: 10px; border: 2px solid var(--g-edge);
+		background: linear-gradient(180deg, #7fc6ff 0%, #bfe6ff 42%, #9ed67a 42%, #6fb552 100%); overflow: auto; }
+	.field[data-biome="cave"], .field[data-biome="ruin"] { background: linear-gradient(180deg, #2c2a3a 0%, #45405a 42%, #5a5168 42%, #3a3446 100%); }
+	.field[data-biome="ocean"], .field[data-biome="beach"], .field[data-biome="lake"], .field[data-biome="pond"], .field[data-biome="river"], .field[data-biome="riverside"], .field[data-biome="reef"] { background: linear-gradient(180deg, #8fd3ff 0%, #c9ecff 40%, #3c8fd6 40%, #2a6fb0 100%); }
+	.field[data-biome="desert"], .field[data-biome="badland"] { background: linear-gradient(180deg, #ffd38a 0%, #ffe9bf 42%, #e2b56a 42%, #c99349 100%); }
+	.field[data-biome="volcano"] { background: linear-gradient(180deg, #4a1f1f 0%, #8a3a2a 42%, #5a2d24 42%, #3a1c18 100%); }
+	.field[data-biome="glacier"], .field[data-biome="tundra"], .field[data-biome="polar-sea"] { background: linear-gradient(180deg, #cfe9ff 0%, #f2fbff 42%, #dfeef8 42%, #b9d6ea 100%); }
+	.field[data-biome="city"], .field[data-biome="industrial"] { background: linear-gradient(180deg, #9fb0c8 0%, #d3dbe6 42%, #8a929e 42%, #6c737e 100%); }
+
+	.enemies { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: flex-start; }
+	.npc { width: 100%; text-align: right; font-size: 9px; color: #fff; text-shadow: 0 2px 0 #000; margin: 0; }
+	.foe { all: unset; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border-radius: 8px; }
+	.foe.selected { background: rgb(255 255 255 / 0.18); box-shadow: 0 0 0 2px var(--g-gold); }
+	.foe:focus-visible { outline: 2px solid var(--g-gold); }
+	.foe.gone .mon img { filter: grayscale(1) opacity(0.4); }
+	.hud { display: flex; flex-direction: column; gap: 4px; min-width: 150px; padding: 6px 8px; background: rgb(20 24 38 / 0.92); border: 2px solid var(--g-edge); box-shadow: 0 0 0 2px var(--g-line); border-radius: 6px; color: var(--g-text); }
+	.hud .row { display: flex; justify-content: space-between; gap: 6px; }
+	.lv { font-size: 8px; color: var(--g-gold); }
+	.status, .who, .dc, .caught { font-size: 7px; }
+	.status { color: var(--g-violet); text-transform: uppercase; }
+	.who { color: var(--g-muted); }
+	.dc { color: var(--g-sky); }
+	.caught { color: var(--g-mint); }
+	.mon { position: relative; width: 110px; height: 110px; display: grid; place-items: end center; transition: transform 300ms steps(6), opacity 300ms; }
+	.mon img { width: 100%; height: auto; position: relative; z-index: 1; }
+	.mon.back img { transform: scaleX(-1); }
+	.mon.absorbed { transform: scale(0.05); opacity: 0; }
+	.platform { position: absolute; bottom: 4%; left: 6%; right: 6%; height: 18%; border-radius: 50%; background: rgb(0 0 0 / 0.18); }
+	.dmfoe { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; background: rgb(20 24 38 / 0.85); padding: 4px; border-radius: 6px; align-self: flex-end; }
+	.dmfoe input { width: 64px; min-height: 28px; padding: 2px 6px; }
+	.dmfoe label { display: flex; align-items: center; gap: 4px; font-size: 7px; color: var(--g-muted); }
+	.allies { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+	.ally { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; }
+	.ally:not(.mine) .mon { width: 80px; height: 80px; }
+	.ally.mine .mon { width: 140px; height: 140px; }
+
+	/* Poké Ball: arcs to the target, swallows it, shakes three times, then clicks shut or bursts open */
+	.ball { position: absolute; left: 50%; bottom: 30px; width: 26px; height: 26px; margin-left: -13px; border-radius: 50%; z-index: 5;
+		background: linear-gradient(var(--g-red) 0 44%, #111 44% 56%, #f2f2f2 56%); border: 2px solid #111; }
+	.ball::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #f2f2f2; border: 2px solid #111; }
+	.ball.throw { animation: throw 1s steps(14) both; }
+	.ball.shake { animation: shake 0.8s steps(8) 3; }
+	.ball.caught { animation: click 0.6s steps(4) both; }
+	.ball.broke { animation: burst 0.5s steps(5) forwards; }
+	@keyframes throw { 0% { transform: translate(-260px, 260px) rotate(-540deg) scale(0.6); } 60% { transform: translate(-60px, -60px) rotate(-120deg) scale(1); } 100% { transform: translate(0, 0) rotate(0) scale(1); } }
+	@keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-25deg); } 75% { transform: rotate(25deg); } }
+	@keyframes click { 0% { filter: brightness(1); } 50% { filter: brightness(2) drop-shadow(0 0 10px var(--g-gold)); } 100% { filter: brightness(1) drop-shadow(0 0 6px var(--g-gold)); } }
+	@keyframes burst { to { transform: scale(1.8); opacity: 0; } }
+	@media (prefers-reduced-motion: reduce) { .ball, .mon { animation: none !important; transition: none; } }
+
+	.console { display: grid; grid-template-columns: 1fr minmax(260px, 48%); gap: 10px; padding: 10px; background: var(--g-panel); border: 2px solid var(--g-edge); border-top: 0; border-radius: 0 0 6px 6px; }
+	@media (max-width: 700px) { .console { grid-template-columns: 1fr; } }
+	.log { background: #f4f1e8; color: #22222a; border: 3px solid #3a3f55; border-radius: 6px; padding: 8px 12px; min-height: 96px; font-size: 15px; box-shadow: inset 0 0 0 2px #c9c3b0; }
+	.log p { margin: 0 0 2px; }
+	.commands { display: flex; flex-direction: column; gap: 6px; }
+	.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+	.move { background: color-mix(in srgb, var(--type) 70%, #111); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; text-transform: none; }
+	.mv { font-size: 9px; }
+	.meta { font-family: var(--g-ui); font-size: 12px; }
+	.pp { font-size: 7px; color: var(--g-gold); }
+	.back { all: unset; cursor: pointer; font-family: var(--g-pixel); font-size: 8px; color: var(--g-muted); padding: 6px 2px; }
+	.prompt { display: flex; flex-direction: column; gap: 8px; }
+	.prompt form { display: flex; flex-direction: column; gap: 8px; }
+	.prompt p { margin: 0; }
+	.prompt label { display: flex; flex-direction: column; gap: 4px; color: var(--g-muted); font-size: 13px; }
+	.mod b { color: var(--g-gold); }
+	.eff { padding: 4px 8px; border-radius: 4px; font-weight: 700; }
+	.eff.super { background: #7a2a14; color: #ffd7c9; }
+	.eff.weak { background: #2d3a55; color: #cfe0ff; }
+	.eff.immune { background: #333; color: #ddd; }
+	.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+	.err { margin: 0; padding: 6px 10px; background: var(--g-red-dark); border-radius: 4px; }
+	.muted { color: var(--g-muted); margin: 0; }
+	.win { color: var(--g-mint); }
+	.yourturn { margin: 0; color: var(--g-gold); font-size: 9px; animation: blink 0.8s steps(2) infinite; }
+	@keyframes blink { 50% { opacity: 0.3; } }
+</style>

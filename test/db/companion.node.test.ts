@@ -651,4 +651,14 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await ash.rpc("use_item", { _trainer: mistyTrainer, _item: "potion" })).error).not.toBeNull()
 		expect((await misty.rpc("use_item", { _trainer: mistyTrainer, _item: "potion", _target: ashMon, _heal: 5 })).error).not.toBeNull()
 	})
+
+	test("players change their own Pokémon's moves to anything learnable at its level; PP kept", async () => {
+		const id = (await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { species_id: "bulbasaur", level: 6, location: "box", moves: [{ moveId: "tackle", ppUsed: 4 }] })).select("id").single()).data!.id
+		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["tackle", "vine-whip", "razor-leaf", "growl"] })).error).toBeNull()
+		const p = (await ash.from("campaign_pokemon").select("moves").eq("id", id).single()).data!
+		expect(p.moves).toEqual([{ moveId: "tackle", ppUsed: 4 }, { moveId: "vine-whip", ppUsed: 0 }, { moveId: "razor-leaf", ppUsed: 0 }, { moveId: "growl", ppUsed: 0 }])
+		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["seed-bomb"] })).error?.message).toMatch(/can't learn seed-bomb/)
+		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["tackle", "growl", "vine-whip", "razor-leaf", "leech-seed"] })).error?.message).toMatch(/at most 4/)
+		expect((await misty.rpc("set_moves", { _pokemon: id, _moves: ["tackle"] })).error).not.toBeNull()
+	})
 })

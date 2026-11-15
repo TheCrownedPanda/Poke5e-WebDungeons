@@ -5,8 +5,6 @@
 	import { TRAINER_LEVELS_2024 } from "../levelup"
 	import type { TrainerProgress } from "../repo"
 
-	let biome = $state("forest")
-	let level = $state(2)
 	let editingName = $state(false)
 	let name = $state("")
 
@@ -65,22 +63,8 @@
 	{#if game.isDm}
 	<DmTools />
 	<div class="panel explore">
-		<h2 class="panel-title">Encounter <span class="tag">DM preview</span></h2>
-		<p class="hint">Runs on {game.trainer?.name}'s team. Catches are saved to their trainer. Sending encounters to players' screens comes with the encounter tools.</p>
-		<form class="controls" onsubmit={(e) => { e.preventDefault(); game.startWildEncounter(biome, level) }}>
-			<label>
-				<span class="px">Habitat</span>
-				<select bind:value={biome}>
-					<option value="">Anywhere</option>
-					{#each game.data?.biomes ?? [] as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-				</select>
-			</label>
-			<label>
-				<span class="px">Level</span>
-				<input type="number" min="1" max="20" bind:value={level} />
-			</label>
-			<button class="btn red go" type="submit">Go!</button>
-		</form>
+		<h2 class="panel-title">Encounters</h2>
+		<p class="hint waiting">Build wild encounters and trainer battles, launch them to players and run the battle from <b>Console → Encounters</b>.</p>
 	</div>
 	{:else}
 	<div class="panel explore">
@@ -112,12 +96,6 @@
 	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 
 	.explore .hint { margin: 10px 12px 0; color: var(--g-muted); font-size: 13px; }
-	.tag { font-size: 7px; color: var(--g-gold); }
-	.controls { display: flex; gap: 10px; padding: 12px; align-items: flex-end; flex-wrap: wrap; }
-	.controls label { display: flex; flex-direction: column; gap: 6px; }
-	.controls label span { font-size: 8px; color: var(--g-muted); }
-	.controls input { width: 80px; }
-	.go { flex: 1; min-width: 100px; }
 
 	.waiting { padding-bottom: 14px; }
 	.journal { flex: 1; min-height: 120px; display: flex; flex-direction: column; }

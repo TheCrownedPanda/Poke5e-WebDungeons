@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { game } from "../store.svelte"
 	import { spriteOf } from "../gameData"
-	import { ATTRIBUTES, modifier, moveSummary, proficiencyBonus } from "../rules"
+	import { ATTRIBUTES, modifier, moveSummary, movesAvailableAtLevel, proficiencyBonus } from "../rules"
 	import type { OwnedPokemon } from "../types"
 	import HpBar from "./HpBar.svelte"
 	import { typeColor } from "./types"
-	import { Url } from "$lib/site/url"
+	import { popup } from "../popup.svelte"
 	import { canLevelUp, expNeeded } from "../levelup"
 	import LevelUpDialog from "./LevelUpDialog.svelte"
 
@@ -17,6 +17,23 @@
 	let ability = $derived(p ? game.data?.abilities.get(p.abilityId) : undefined)
 	let inParty = $derived(game.trainer?.party.includes(pokemonId) ?? false)
 	let leveling = $state(false)
+	let editingMoves = $state(false)
+	let draftMoves = $state<string[]>([])
+	let movesError = $state<string | null>(null)
+	let moveOptions = $derived(p && species ? [...new Set([...p.moves.map((m) => m.moveId), ...movesAvailableAtLevel(species, p.level)])]
+		.sort((a, b) => (game.data?.moves.get(a)?.name ?? a).localeCompare(game.data?.moves.get(b)?.name ?? b)) : [])
+	const startEditMoves = () => {
+		draftMoves = [0, 1, 2, 3].map((i) => p?.moves[i]?.moveId ?? "")
+		movesError = null
+		editingMoves = true
+	}
+	const saveMoves = async () => {
+		const ids = draftMoves.filter(Boolean)
+		if (new Set(ids).size !== ids.length) return movesError = "Each move only once."
+		if (!ids.length) return movesError = "Pick at least one move."
+		movesError = await game.setMoves(p!, ids)
+		if (!movesError) editingMoves = false
+	}
 	let nickname = $derived(p?.nickname ?? "")
 
 	$effect(() => {
@@ -41,7 +58,7 @@
 					<input bind:value={nickname} placeholder={species.name} onblur={saveNickname} onkeydown={(e) => e.key === "Enter" && saveNickname()} maxlength="24" />
 				</label>
 				<p class="species px">
-					<a href={Url.pokemon(species.id)} target="_blank" rel="noreferrer">#{String(species.number).padStart(3, "0")} {species.name}</a>
+					<button class="linkish" onclick={() => popup.open({ kind: "species", id: species!.id })}>#{String(species.number).padStart(3, "0")} {species.name}</button>
 					{#if p.shiny}<span class="shiny">★ Shiny</span>{/if}
 				</p>
 				<p class="types">{#each species.type as t (t)}<span class="chip" style:background={typeColor(t)}>{t}</span> {/each}</p>
@@ -74,20 +91,36 @@
 
 			<dl class="facts">
 				<dt class="px">Nature</dt><dd>{p.nature}</dd>
-				<dt class="px">Ability</dt><dd title={ability?.description}>{ability?.name ?? p.abilityId}</dd>
+				<dt class="px">Ability</dt><dd><button class="linkish" onclick={() => popup.open({ kind: "ability", id: p!.abilityId })}>{ability?.name ?? p.abilityId}</button></dd>
 				<dt class="px">Held</dt><dd>{p.heldItemId ? (game.data?.items.get(p.heldItemId)?.name ?? p.heldItemId) : "—"}</dd>
 				<dt class="px">EXP</dt><dd>{p.exp.toLocaleString()}</dd>
 			</dl>
 			{#if ability}<p class="ability-text">{ability.description}</p>{/if}
 
-			<h3 class="px">Moves</h3>
+			<h3 class="px movesh">Moves {#if !editingMoves}<button class="btn ghost tiny" onclick={startEditMoves}>Change moves</button>{/if}</h3>
+			{#if editingMoves}
+				<div class="moveedit">
+					<p class="hint">Any move {species.name} learns at level {p.level} or lower, or one it already knows. Tap a name to read it.</p>
+					{#each [0, 1, 2, 3] as i (i)}
+						<div class="slot">
+							<select bind:value={draftMoves[i]} aria-label="Move {i + 1}">
+								<option value="">— empty —</option>
+								{#each moveOptions as id (id)}<option value={id}>{game.data?.moves.get(id)?.name ?? id} ({game.data?.moves.get(id)?.type})</option>{/each}
+							</select>
+							{#if draftMoves[i]}<button class="btn ghost tiny" onclick={() => popup.open({ kind: "move", id: draftMoves[i] })} aria-label="Read move">?</button>{/if}
+						</div>
+					{/each}
+					{#if movesError}<p class="merr">{movesError}</p>{/if}
+					<div class="slot"><button class="btn ghost" onclick={() => editingMoves = false}>Cancel</button><button class="btn mint" onclick={saveMoves}>Save moves</button></div>
+				</div>
+			{/if}
 			<ul class="moves">
 				{#each p.moves as km (km.moveId)}
 					{@const move = game.data?.moves.get(km.moveId)}
 					{#if move}
 						{@const s = moveSummary(move, p)}
 						<li style:--type={typeColor(move.type)}>
-							<a href={Url.moves(move.id)} target="_blank" rel="noreferrer" class="mname">{move.name}</a>
+							<button class="mname linkish" onclick={() => popup.open({ kind: "move", id: move.id })}>{move.name}</button>
 							<span class="chip" style:background={typeColor(move.type)}>{move.type}</span>
 							<span class="detail">
 								{#if s.toHit != null}{sign(s.toHit)} hit{/if}
@@ -110,7 +143,7 @@
 			{:else}
 				<button class="btn sky" onclick={() => { game.move(p!.id, { area: "party" }); dialog.close() }}>Add to party</button>
 			{/if}
-			<a class="btn ghost" href={Url.pokemon(species.id)} target="_blank" rel="noreferrer">Pokédex entry</a>
+			<button class="btn ghost" onclick={() => popup.open({ kind: "species", id: species!.id })}>Pokédex entry</button>
 		</footer>
 	{/if}
 </dialog>
@@ -146,7 +179,6 @@
 	.id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 	.nick input { width: 100%; font-weight: 700; font-size: 18px; background: rgb(0 0 0 / 0.25); }
 	.species { margin: 0; font-size: 8px; }
-	.species a { color: var(--g-text); }
 	.shiny { color: var(--g-gold); margin-left: 6px; }
 	.types { margin: 0; }
 	.close { align-self: flex-start; min-width: 40px; }
@@ -189,6 +221,17 @@
 	.levelup { animation: pulse 1s steps(2) infinite; }
 	@keyframes pulse { 50% { filter: brightness(1.3); } }
 	@media (prefers-reduced-motion: reduce) { .levelup { animation: none; } }
+	.movesh { display: flex; justify-content: space-between; align-items: center; }
+	.tiny { min-height: 28px; padding: 4px 8px; font-size: 7px; }
+	.moveedit { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 4px; }
+	.moveedit .hint { margin: 0; color: var(--g-muted); font-size: 13px; }
+	.slot { display: flex; gap: 6px; }
+	.slot select { flex: 1; min-width: 0; }
+	.slot .btn { flex: 1; }
+	.slot .tiny { flex: 0 0 auto; }
+	.merr { margin: 0; padding: 6px 8px; background: var(--g-red-dark); border-radius: 4px; }
+	.linkish { all: unset; cursor: pointer; color: inherit; text-decoration: underline dotted; }
+	.linkish:focus-visible { outline: 2px solid var(--g-gold); }
 	footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 2px solid var(--g-edge); }
 	footer .btn { flex: 1; text-align: center; text-decoration: none; display: grid; place-items: center; }
 </style>

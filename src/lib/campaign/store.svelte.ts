@@ -42,6 +42,8 @@ class Game {
 	private initKey: string | null = null
 
 	get isDm() { return this.ctx?.isDm ?? false }
+	/** Party size for the current trainer: the DM's per-trainer override, else the campaign setting. */
+	get partyLimit(): number { return this.trainers.find((x) => x.id === this.trainer?.id)?.party_size ?? this.settings.partySize }
 
 	async init(ctx: GameContext) {
 		const key = `${ctx.userId}:${ctx.campaignId}`
@@ -189,7 +191,7 @@ class Game {
 		if (!this.trainer) return
 		let next: Trainer
 		try {
-			next = movePokemon(this.snapshot(), pokemonId, to, index, this.settings)
+			next = movePokemon(this.snapshot(), pokemonId, to, index, { ...this.settings, partySize: this.partyLimit })
 		} catch (e) {
 			return this.notify(e instanceof Error ? e.message : String(e))
 		}
@@ -218,20 +220,49 @@ class Game {
 		this.notify("Your Pokémon are fighting fit!")
 	}
 
-	/** DM: give the current trainer a newly rolled Pokémon (party if there's room, else PC). */
-	async givePokemon(speciesId: string, level: number, opts: { shiny?: boolean } = {}) {
+	/** DM: give the current trainer a newly rolled Pokémon, to the party (if there's room) or straight to the PC. */
+	async givePokemon(speciesId: string, level: number, opts: { shiny?: boolean, to?: "party" | "pc" } = {}) {
 		const t = this.trainer
 		const sp = this.species(speciesId)
 		if (!t || !sp || !this.ctx || !this.isDm) return
 		const p = rollPokemon(sp, level, { shinyOdds: opts.shiny ? 1 : this.settings.shinyOdds })
-		await this.addOwned(p, `${t.name} received ${sp.name} (Lv ${p.level}).`)
+		await this.addOwned(p, `${t.name} received ${sp.name} (Lv ${p.level}).`, opts.to === "pc")
+	}
+
+	/** Change a Pokémon's moves (anything it learns at its level or lower, or already knows; max 4). */
+	async setMoves(p: OwnedPokemon, moveIds: string[]): Promise<string | null> {
+		try {
+			await repo.setMoves(p.id, moveIds)
+			this.record(`${this.pokemonName(p)} now knows ${moveIds.map((id) => this.data?.moves.get(id)?.name ?? id).join(", ")}.`)
+			await this.refresh()
+			return null
+		} catch (e) {
+			return friendlyError(e)
+		}
+	}
+
+	/** Use an item from the bag: quantity drops by one; medicine heals/cures the chosen Pokémon. Returns an error or null. */
+	async useItem(itemId: string, target: string | null, heal: number, cures: string[], revive: boolean): Promise<string | null> {
+		const t = this.trainer
+		if (!t) return "Not loaded."
+		try {
+			await repo.useItem(t.id, itemId, target, heal, cures, revive)
+			const name = this.data?.items.get(itemId)?.name ?? itemId
+			const p = target ? t.pokemon[target] : undefined
+			this.record(`Used ${name}${p ? ` on ${this.pokemonName(p)}` : ""}.`)
+			await this.refresh()
+			return null
+		} catch (e) {
+			return friendlyError(e)
+		}
 	}
 
 	/** DM: stores a Pokémon on the current trainer and marks it caught in their Pokédex. */
-	private async addOwned(p: OwnedPokemon, message: string): Promise<string | null> {
+	private async addOwned(p: OwnedPokemon, message: string, toPc = false): Promise<string | null> {
 		const t = this.trainer
 		if (!t || !this.ctx) return null
-		const { trainer: next, placedIn } = addCaughtPokemon(this.snapshot(), p, this.settings)
+		const limit = this.partyLimit
+		const { trainer: next, placedIn } = addCaughtPokemon(this.snapshot(), p, { ...this.settings, partySize: toPc ? 0 : limit })
 		const at = placedIn === "party"
 			? { location: "party" as const, box: 0, slot: next.party.indexOf(p.id) }
 			: (() => { const box = next.boxes.findIndex((b) => b.pokemon.includes(p.id)); return { location: "box" as const, box, slot: next.boxes[box].pokemon.indexOf(p.id) } })()

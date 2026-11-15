@@ -8,12 +8,15 @@
 	import BagPanel from "$lib/campaign/ui/BagPanel.svelte"
 	import DexPanel from "$lib/campaign/ui/DexPanel.svelte"
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
-	import EncounterStage from "$lib/campaign/ui/EncounterStage.svelte"
+	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
+	import { battle } from "$lib/campaign/battle.svelte"
 	import TrainerHome from "$lib/campaign/ui/TrainerHome.svelte"
 	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
 	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
 	import CampaignPanel from "$lib/campaign/ui/CampaignPanel.svelte"
 	import TrainerSetup from "$lib/campaign/ui/TrainerSetup.svelte"
+	import InfoPopup from "$lib/campaign/ui/InfoPopup.svelte"
+	import { popup } from "$lib/campaign/popup.svelte"
 	import DmConsole from "$lib/campaign/ui/DmConsole.svelte"
 	import { sessionState as s } from "$lib/campaign/session.svelte"
 	import type { OwnedPokemon } from "$lib/campaign/types"
@@ -30,6 +33,16 @@
 	let dmView = $state<"board" | "console">("board")
 
 	onMount(() => { s.init() })
+	// Live battles: everyone watches the campaign; players are taken straight into an encounter they are part of.
+	$effect(() => {
+		if (s.currentId) void battle.watch(s.currentId)
+	})
+	$effect(() => {
+		const me = game.trainer?.id
+		if (s.isDm || !me || battle.openId) return
+		const mine = battle.live.find((e) => e.participants.includes(me))
+		if (mine) { void battle.open(mine.id); mobileView = "stage" }
+	})
 	// Load the board for whichever account + campaign is active.
 	$effect(() => {
 		const uid = s.profile?.user_id
@@ -78,11 +91,11 @@
 				<nav id="game-menu" class="menu panel">
 					{#if s.current}<button class="menu-item" onclick={() => { menuOpen = false; campaignOpen = true }}>Campaign &amp; players</button>{/if}
 					{#if s.session}<button class="menu-item" onclick={() => { menuOpen = false; s.signOut() }}>Sign out</button>{/if}
-					<a href={Url.pokemon()}>Pokédex reference</a>
-					<a href={Url.moves()}>Moves</a>
-					<a href={Url.items()}>Items</a>
-					<a href={Url.rules.all()}>Rules</a>
-					<a href={Url.credits()}>Credits</a>
+					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.rules.all(), title: "Rules" }) }}>Rules</button>
+					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.pokemon(), title: "Pokémon reference" }) }}>Pokémon reference</button>
+					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.moves(), title: "Moves reference" }) }}>Moves reference</button>
+					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.items(), title: "Items reference" }) }}>Items reference</button>
+					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.credits(), title: "Credits" }) }}>Credits</button>
 				</nav>
 			{/if}
 		</div>
@@ -109,7 +122,7 @@
 			<div class="col party-col"><PartyPanel onselect={select} /></div>
 
 			<div class="col stage-col">
-				{#if game.encounter}<EncounterStage />{:else}<TrainerHome />{/if}
+				{#if battle.view && !s.isDm}<BattleScreen />{:else}<TrainerHome />{/if}
 			</div>
 
 			<div class="col side-col panel">
@@ -124,7 +137,7 @@
 
 		<nav class="mobile-nav" aria-label="Screens">
 			<button class:on={mobileView === "party"} onclick={() => mobileView = "party"}><span class="ico">◓</span><span class="px">Party</span></button>
-			<button class:on={mobileView === "stage"} onclick={() => mobileView = "stage"}><span class="ico">{game.encounter ? "⚔" : "⌂"}</span><span class="px">{game.encounter ? "Battle" : "Home"}</span></button>
+			<button class:on={mobileView === "stage"} onclick={() => mobileView = "stage"}><span class="ico">{battle.view && !s.isDm ? "⚔" : "⌂"}</span><span class="px">{battle.view && !s.isDm ? "Battle" : "Home"}</span></button>
 			<button class:on={mobileView === "side"} onclick={() => mobileView = "side"}><span class="ico">▦</span><span class="px">PC · Bag</span></button>
 		</nav>
 	{/if}
@@ -136,6 +149,8 @@
 	{#if selected}
 		<PokemonSheet pokemonId={selected} onclose={() => selected = null} />
 	{/if}
+
+	<InfoPopup />
 
 	{#if game.toast}
 		<div class="toast px" role="status">{game.toast}</div>
@@ -168,8 +183,8 @@
 	.pill.gold { color: var(--g-gold); }
 	.menu-wrap { position: relative; }
 	.menu { position: absolute; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; min-width: 200px; padding: 6px; z-index: 20; }
-	.menu a, .menu-item { all: unset; cursor: pointer; padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
-	.menu a:hover, .menu-item:hover { background: var(--g-panel-3); }
+	.menu-item { all: unset; cursor: pointer; padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
+	.menu-item:hover { background: var(--g-panel-3); }
 	.campaign { cursor: pointer; color: var(--g-text); font: inherit; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.campaign .dm { color: var(--g-red); margin-left: 6px; }
 	.viewswitch { display: flex; flex: none; border: 2px solid var(--g-edge); border-radius: 4px; overflow: hidden; }

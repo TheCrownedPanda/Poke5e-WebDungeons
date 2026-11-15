@@ -8,6 +8,8 @@ export type TrainerRow = {
 	id: string, campaign_id: string, owner_id: string | null, name: string, level: number, exp: number, money: number,
 	sheet: Record<string, unknown>, pokedex: { seen: string[], caught: string[] }, hp_current: number | null,
 	notes: string, box_names: string[], source_ref: string | null,
+	/** DM override of the campaign party size for this trainer */
+	party_size?: number | null,
 }
 
 export type PokemonRow = {
@@ -128,6 +130,14 @@ export const repo = {
 
 	async levelUpTrainer(trainerId: string): Promise<number> {
 		return must(await db.rpc("level_up_trainer", { _trainer: trainerId }))
+	},
+
+	async useItem(trainerId: string, itemId: string, target: string | null, heal: number, cures: string[], revive: boolean): Promise<number> {
+		return must(await db.rpc("use_item", { _trainer: trainerId, _item: itemId, _target: target, _heal: heal, _cure: cures, _revive: revive }))
+	},
+
+	async setMoves(pokemonId: string, moveIds: string[]): Promise<void> {
+		must(await db.rpc("set_moves", { _pokemon: pokemonId, _moves: moveIds }))
 	},
 
 	async setPokedex(trainerId: string, pokedex: Trainer["pokedex"]): Promise<void> {
