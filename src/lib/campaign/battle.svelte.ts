@@ -15,13 +15,14 @@ export type EnemyView = {
 }
 export type AllyView = {
 	trainerId: string, trainerName: string, ownerId: string | null,
-	active: { id: string, speciesId: string, nickname: string | null, shiny: boolean, level: number, hp: { current: number, max: number }, dex: number } | null,
+	sendOut: number, available: number,
+	active: { id: string, speciesId: string, nickname: string | null, shiny: boolean, level: number, hp: { current: number, max: number }, dex: number }[],
 }
 export type EncounterState = {
 	id: string, campaign_id: string, kind: "wild" | "trainer", title: string, status: "draft" | "active" | "ended",
 	biome: string | null, npc_trainer_id: string | null, participants: string[],
 	reveal: { hp?: boolean, level?: boolean, moves?: boolean, dc?: boolean }, prize_money: number, log: string[],
-	initiative: InitiativeEntry[], turn: number, round: number, active: Record<string, string>,
+	initiative: InitiativeEntry[], turn: number, round: number, active: Record<string, string[]>, send_out?: Record<string, number>,
 	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[], fled?: string[],
 }
 export type BattleView = { encounter: EncounterState, npcName: string | null, npcAvatar?: string | null, enemies: EnemyView[], allies: AllyView[] }
@@ -116,7 +117,9 @@ class BattleState {
 	}
 
 	/** DM starts the battle; in a trainer battle they pick which Pokémon the NPC sends out first. */
-	start(npcLead: string | null = null) { return this.call("start_battle", { _encounter: this.openId, _npc_lead: npcLead }) }
+	start(npcLeads: string[] = []) { return this.call("start_battle", { _encounter: this.openId, _npc_leads: npcLeads }) }
+	/** DM: how many Pokémon a trainer has out at once */
+	setSendOut(trainerId: string, count: number) { return this.call("set_send_out", { _encounter: this.openId, _trainer: trainerId, _count: count }) }
 	/** DM spends PP for an opposing Pokémon. */
 	spendPpFor(pokemonId: string, moveId: string) { return this.call("battle_spend_pp", { _encounter: this.openId, _pokemon: pokemonId, _move: moveId }) }
 	/** Run: the DM makes a wild Pokémon flee (pokemonId); a player announces they are trying to run (trainerId). */
@@ -133,7 +136,8 @@ class BattleState {
 	}
 	setInitiative(pokemonId: string, total: number | null) { return this.call("set_initiative", { _encounter: this.openId, _pokemon: pokemonId, _total: total }) }
 	nextTurn(step = 1) { return this.call("next_turn", { _encounter: this.openId, _step: step }) }
-	switchTo(trainerId: string, pokemonId: string) { return this.call("switch_pokemon", { _encounter: this.openId, _trainer: trainerId, _pokemon: pokemonId }) }
+	/** Send out a Pokémon: joins the battle if there is room, otherwise replaces `replace` (or the only one out). */
+	switchTo(trainerId: string, pokemonId: string, replace: string | null = null) { return this.call("switch_pokemon", { _encounter: this.openId, _trainer: trainerId, _pokemon: pokemonId, _replace: replace }) }
 	damage(target: string, amount: number, note?: string) { return this.call("encounter_damage", { _encounter: this.openId, _target: target, _amount: amount, _note: note ?? null }) }
 	capture(trainerId: string, target: string, ball: string, roll: number) {
 		return this.call("attempt_capture", { _encounter: this.openId, _trainer: trainerId, _target: target, _ball: ball, _roll: roll }) as Promise<{ data?: { caught: boolean, dc: number, placed?: string }, error?: string }>

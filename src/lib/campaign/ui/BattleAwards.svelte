@@ -35,7 +35,7 @@
 			xp += got
 			lines.push(`${r.nickname || game.species(r.species_id)?.name} Lv${r.level}: ${got} XP${wasCaught ? " (caught, 1/5)" : ""}`)
 		}
-		const fought = e.fought.length ? e.fought : Object.values(e.active)
+		const fought = e.fought.length ? e.fought : Object.values(e.active).flat()
 		const { data: mons } = await db.from("campaign_pokemon").select("id, species_id, nickname, trainer_id").in("id", fought)
 		const players = v.allies
 		const share = mons?.length ? Math.floor(xp / mons.length) : 0

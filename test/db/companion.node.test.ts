@@ -560,7 +560,7 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await ash.rpc("switch_pokemon", { _encounter: enc, _trainer: mistyTrainer, _pokemon: mistyMon })).error).not.toBeNull()
 		expect((await misty.rpc("switch_pokemon", { _encounter: enc, _trainer: mistyTrainer, _pokemon: mistyMon })).error).toBeNull()
 		const e2 = (await misty.from("campaign_encounters").select("initiative, active, fought").eq("id", enc).single()).data!
-		expect(e2.active[mistyTrainer]).toBe(mistyMon)
+		expect(e2.active[mistyTrainer]).toEqual([mistyMon])
 		expect(e2.initiative).toHaveLength(3)
 		expect(e2.initiative[2]).toMatchObject({ pokemonId: mistyMon, trainerId: mistyTrainer, side: "player", total: null })
 		expect(e2.fought).toContain(mistyMon)
@@ -568,7 +568,7 @@ describe("battles (phase 7) and owner requests", () => {
 
 	test("players enter their own initiative total; not others'; only the DM advances turns", async () => {
 		const e = (await misty.from("campaign_encounters").select("initiative, active").eq("id", enc).single()).data!
-		const mine = e.active[mistyTrainer]
+		const mine = e.active[mistyTrainer][0]
 		expect((await misty.rpc("set_initiative", { _encounter: enc, _pokemon: mine, _total: 17 })).error).toBeNull()
 		expect((await misty.rpc("set_initiative", { _encounter: enc, _pokemon: wildIds[0], _total: 30 })).error).not.toBeNull()
 		expect((await ash.rpc("set_initiative", { _encounter: enc, _pokemon: mine, _total: 1 })).error).not.toBeNull()
@@ -586,7 +586,7 @@ describe("battles (phase 7) and owner requests", () => {
 		expect(v.enemies[0].hp.current).toBeUndefined()
 		expect(v.enemies[0].level).toBe(3)
 		expect(v.enemies[0].moves).toBeNull()
-		expect(v.allies[0].active.hp.current).toBe(20)
+		expect(v.allies[0].active[0].hp.current).toBe(20)
 		expect((await ash.rpc("encounter_view", { _encounter: enc })).error).not.toBeNull()
 		expect((await misty.rpc("encounter_catch_dcs", { _encounter: enc })).data).toEqual({})
 	})
@@ -653,6 +653,34 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data!.money).toBe(before + 300)
 		expect((await service.from("campaign_pokemon").select("exp").eq("id", mistyMon).single()).data!.exp).toBe(exp0 + 360)
 		expect((await dm.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: 1 })).error?.message).toMatch(/over/)
+	})
+
+	test("send-out count: the DM chooses how many Pokémon a trainer has out at once", async () => {
+		const npc = (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, name: "Twins" }).select("id").single()).data!.id
+		const team = ["geodude", "onix", "zubat"].map((species_id) => wild({ species_id, trainer_id: npc }))
+		const id = (await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", title: "Double", npc_trainer_id: npc, participants: [mistyTrainer], status: "active" }, _pokemon: team })).data
+		const mons = (await dm.from("campaign_pokemon").select("id, species_id").eq("trainer_id", npc).order("slot")).data!
+		const [geo, onix, zubat] = ["geodude", "onix", "zubat"].map((sp) => mons.find((m) => m.species_id === sp)!.id)
+		expect((await misty.rpc("set_send_out", { _encounter: id, _trainer: npc, _count: 2 })).error).not.toBeNull()
+		expect((await dm.rpc("set_send_out", { _encounter: id, _trainer: npc, _count: 9 })).error).not.toBeNull()
+		expect((await dm.rpc("set_send_out", { _encounter: id, _trainer: npc, _count: 2 })).error).toBeNull()
+		expect((await dm.rpc("start_battle", { _encounter: id, _npc_leads: [zubat, onix] })).error).toBeNull()
+		let e = (await dm.from("campaign_encounters").select("active, initiative, log").eq("id", id).single()).data!
+		expect(e.active[npc]).toEqual([zubat, onix])
+		expect(e.initiative).toHaveLength(2)
+		expect(e.log.at(-1)).toMatch(/Twins sent out Zubat and Onix!/)
+		// full: a third needs a Pokémon to swap with
+		expect((await dm.rpc("switch_pokemon", { _encounter: id, _trainer: npc, _pokemon: geo })).error?.message).toMatch(/Choose which one to swap/)
+		expect((await dm.rpc("switch_pokemon", { _encounter: id, _trainer: npc, _pokemon: geo, _replace: zubat })).error).toBeNull()
+		e = (await dm.from("campaign_encounters").select("active, initiative, log").eq("id", id).single()).data!
+		expect(e.active[npc]).toEqual([geo, onix])
+		expect(e.initiative.map((x: { pokemonId: string }) => x.pokemonId)).toEqual([geo, onix])
+		// the player's count shows in their view
+		await dm.rpc("set_send_out", { _encounter: id, _trainer: mistyTrainer, _count: 2 })
+		const v = (await misty.rpc("encounter_view", { _encounter: id })).data
+		expect(v.allies[0]).toMatchObject({ sendOut: 2, active: [] })
+		expect(v.allies[0].available).toBeGreaterThanOrEqual(1)
+		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
 	})
 
 	test("per-trainer party size is set by the DM; players cannot change it", async () => {

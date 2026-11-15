@@ -37,7 +37,7 @@
 				ondragleave={() => dropIndex = null}
 				ondrop={(e) => drop(e, i)}
 			>
-				<PokemonSlot pokemon={p} active={!!battle.current && Object.values(battle.current.active).includes(p.id)} {onselect} ondragstart={startDrag} />
+				<PokemonSlot pokemon={p} active={!!battle.current && Object.values(battle.current.active).flat().includes(p.id)} {onselect} ondragstart={startDrag} />
 				{#if i === 0 && game.party.length > 1}<span class="lead px" title="First in your party order">Lead</span>{/if}
 				{#if arranging}
 					<span class="order">
