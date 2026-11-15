@@ -44,11 +44,20 @@ export type ItemData = {
 	cost?: number,
 	description: string[],
 	media?: { sprite?: string },
+	/** Foundry compendium folder id (shop/loot categories) and rarity — see scripts/companion/build-item-catalog.mjs */
+	folder?: string | null,
+	rarity?: string,
+	source?: string,
+	/** TMs: the move taught */
+	move?: string,
 }
+
+export type ItemFolder = { id: string, name: string, parent: string | null }
 
 export type GameData = {
 	evolutions: EvolutionData[],
 	origins: { id: string, name: string, description: string }[],
+	itemFolders: ItemFolder[],
 	species: Map<string, SpeciesData>,
 	moves: Map<string, MoveData>,
 	items: Map<string, ItemData>,
@@ -68,7 +77,7 @@ export function loadGameData(fetcher: typeof fetch = fetch): Promise<GameData> {
 		const [pokemon, moves, items, abilities, biomes, evolution, origins] = await Promise.all([
 			get<{ items: SpeciesData[] }>("/data/pokemon.json"),
 			get<{ moves: MoveData[] }>("/data/moves.json"),
-			get<{ items: ItemData[] }>("/data/items.json"),
+			get<{ items: ItemData[], folders: ItemFolder[] }>("/data/companion-items.json"),
 			get<{ items: { id: string, name: string, description: string }[] }>("/data/abilities.json"),
 			get<{ items: { id: string, name: string }[] }>("/data/biomes.json"),
 			get<{ items: EvolutionData[] }>("/data/evolution.json"),
@@ -82,6 +91,7 @@ export function loadGameData(fetcher: typeof fetch = fetch): Promise<GameData> {
 			biomes: biomes.items,
 			evolutions: evolution.items,
 			origins: origins.items,
+			itemFolders: items.folders,
 		}
 	})()
 	cache.catch(() => { cache = null })

@@ -7,6 +7,7 @@
 	import PcPanel from "$lib/campaign/ui/PcPanel.svelte"
 	import BagPanel from "$lib/campaign/ui/BagPanel.svelte"
 	import DexPanel from "$lib/campaign/ui/DexPanel.svelte"
+	import FriendsPanel from "$lib/campaign/ui/FriendsPanel.svelte"
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
 	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
 	import { battle } from "$lib/campaign/battle.svelte"
@@ -22,7 +23,7 @@
 	import type { OwnedPokemon } from "$lib/campaign/types"
 	import { Url } from "$lib/site/url"
 
-	type SideTab = "pc" | "bag" | "dex"
+	type SideTab = "pc" | "bag" | "dex" | "friends"
 	type MobileView = "party" | "stage" | "side"
 
 	let sideTab = $state<SideTab>("pc")
@@ -55,6 +56,7 @@
 		{ id: "pc", label: "PC" },
 		{ id: "bag", label: "Bag" },
 		{ id: "dex", label: "Dex" },
+		{ id: "friends", label: "Friends" },
 	]
 </script>
 
@@ -131,7 +133,7 @@
 						<button role="tab" class="tab px" aria-selected={sideTab === t.id} onclick={() => sideTab = t.id}>{t.label}</button>
 					{/each}
 				</div>
-				{#if sideTab === "pc"}<PcPanel onselect={select} />{:else if sideTab === "bag"}<BagPanel />{:else}<DexPanel />{/if}
+				{#if sideTab === "pc"}<PcPanel onselect={select} />{:else if sideTab === "bag"}<BagPanel />{:else if sideTab === "friends"}<FriendsPanel />{:else}<DexPanel />{/if}
 			</div>
 		</main>
 

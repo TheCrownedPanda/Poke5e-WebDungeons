@@ -742,3 +742,41 @@ test("an encounter created already live registers its Pokémon as seen for the p
 		_pokemon: [{ trainer_id: npc, species_id: "golduck", level: 8, hp_max: 40, attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, nature: "Hardy", ability_id: "damp", moves: [] }] })
 	expect((await ash.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.seen).toContain("golduck")
 })
+
+describe("shops, loot and trades (phase 8)", () => {
+	test("DM gives items (stacking) and charges money; refuses when they can't afford it; players can't", async () => {
+		await dm.from("campaign_trainers").update({ money: 1000 }).eq("id", ashTrainer)
+		await dm.from("campaign_inventory").upsert({ trainer_id: ashTrainer, item_id: "potion", quantity: 1 })
+		const r = await dm.rpc("dm_give_items", { _trainer: ashTrainer, _items: [{ itemId: "potion", quantity: 2 }, { itemId: "repel", quantity: 1 }], _cost: 950 })
+		expect(r.error).toBeNull()
+		expect(r.data).toBe(50)
+		const bag = (await service.from("campaign_inventory").select("item_id, quantity").eq("trainer_id", ashTrainer)).data!
+		expect(bag.find((b) => b.item_id === "potion")?.quantity).toBe(3)
+		expect((await dm.rpc("dm_give_items", { _trainer: ashTrainer, _items: [{ itemId: "potion", quantity: 1 }], _cost: 500 })).error?.message).toMatch(/costs/)
+		expect((await ash.rpc("dm_give_items", { _trainer: ashTrainer, _items: [{ itemId: "master-ball", quantity: 9 }], _cost: 0 })).error).not.toBeNull()
+	})
+
+	test("trade: offer, accept, swap Pokémon/items/money; checks ownership; DM approval when the setting is on", async () => {
+		const mine = (await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { species_id: "ponyta", location: "box" })).select("id").single()).data!.id
+		const theirs = (await dm.from("campaign_pokemon").insert(pokemonRow(mistyTrainer, { species_id: "horsea", location: "box" })).select("id").single()).data!.id
+		await dm.from("campaign_trainers").update({ money: 500 }).eq("id", mistyTrainer)
+		// can't offer something you don't own
+		expect((await ash.rpc("propose_trade", { _from: ashTrainer, _to: mistyTrainer, _offer: { pokemon: [theirs] }, _request: {} })).error).not.toBeNull()
+		const { data: id, error } = await ash.rpc("propose_trade", { _from: ashTrainer, _to: mistyTrainer, _offer: { pokemon: [mine], items: [], money: 0 }, _request: { pokemon: [theirs], items: [], money: 100 }, _message: "Fire for water?" })
+		expect(error).toBeNull()
+		expect((await ash.rpc("respond_trade", { _trade: id, _accept: true })).error).not.toBeNull() // only Misty answers
+		expect((await misty.rpc("respond_trade", { _trade: id, _accept: true })).data).toBe("completed")
+		expect((await service.from("campaign_pokemon").select("trainer_id").eq("id", mine).single()).data!.trainer_id).toBe(mistyTrainer)
+		expect((await service.from("campaign_pokemon").select("trainer_id").eq("id", theirs).single()).data!.trainer_id).toBe(ashTrainer)
+		expect((await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data!.money).toBe(400)
+		expect((await service.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.caught).toContain("horsea")
+
+		const settings = (await dm.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		await dm.from("campaigns").update({ settings: { ...settings, tradeApproval: true } }).eq("id", campaignId)
+		const { data: id2 } = await ash.rpc("propose_trade", { _from: ashTrainer, _to: mistyTrainer, _offer: { money: 10 }, _request: {} })
+		expect((await misty.rpc("respond_trade", { _trade: id2, _accept: true })).data).toBe("accepted")
+		expect((await misty.rpc("approve_trade", { _trade: id2, _approve: true })).error).not.toBeNull()
+		expect((await dm.rpc("approve_trade", { _trade: id2, _approve: true })).data).toBe("completed")
+		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
+	})
+})

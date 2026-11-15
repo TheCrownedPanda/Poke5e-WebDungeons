@@ -8,6 +8,7 @@
 	import type { PokemonRow } from "../repo"
 	import SettingsForm from "./SettingsForm.svelte"
 	import { trainerIcon } from "../trainerSheet"
+	import { campaignDb as db, friendlyError } from "../supabase"
 	import { NATURES_2024 } from "../rules"
 	import EncounterGenerator from "./EncounterGenerator.svelte"
 	import NpcTrainerGenerator from "./NpcTrainerGenerator.svelte"
@@ -16,9 +17,11 @@
 	import { battle } from "../battle.svelte"
 	import BattleScreen from "./BattleScreen.svelte"
 	import FoundryImport from "./FoundryImport.svelte"
+	import ShopApp from "./ShopApp.svelte"
+	import LootApp from "./LootApp.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
 
-	let tab = $state<"campaign" | "encounters" | "import">("campaign")
+	let tab = $state<"campaign" | "encounters" | "shop" | "import">("campaign")
 	let genConfig = $state<GeneratorConfig | null>(null)
 	let genKey = $state(0)
 	$effect(() => {
@@ -92,16 +95,41 @@
 		const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
 		return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
 	}
+	type TradeSide = { pokemon?: string[], items?: { itemId: string, quantity: number }[], money?: number }
+	let pendingTrades = $state<{ id: string, from_trainer: string, to_trainer: string, offer: TradeSide, request: TradeSide }[]>([])
+	const loadTrades = async () => {
+		if (!s.currentId) return
+		const { data } = await db.from("campaign_trades").select("*").eq("campaign_id", s.currentId).eq("status", "accepted")
+		pendingTrades = (data ?? []) as typeof pendingTrades
+	}
+	$effect(() => { void c.audit; void loadTrades() })
+	const tradeText = (side: TradeSide) => [
+		...(side.pokemon ?? []).map((id) => { const p = c.pokemon.find((x) => x.id === id); return p ? (p.nickname || speciesName(p.species_id)) : "a Pokémon" }),
+		...(side.items ?? []).map((i) => `${i.quantity}× ${itemName(i.itemId)}`),
+		...(side.money ? [`₽${side.money}`] : []),
+	].join(", ") || "nothing"
+	const approve = async (id: string, ok: boolean) => {
+		const { error } = await db.rpc("approve_trade", { _trade: id, _approve: ok })
+		report(error ? friendlyError(error) : null, ok ? "Trade approved." : "Trade declined.")
+		await loadTrades()
+		await c.reload()
+	}
 	const tableLabel: Record<string, string> = { campaign_trainers: "Trainer", campaign_pokemon: "Pokémon", campaign_inventory: "Bag" }
 </script>
 
 <div class="tabs-bar" role="tablist" aria-label="Console sections">
 	<button role="tab" class="px" aria-selected={tab === "campaign"} onclick={() => tab = "campaign"}>Campaign</button>
 	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
+	<button role="tab" class="px" aria-selected={tab === "shop"} onclick={() => tab = "shop"}>Shop &amp; Loot</button>
 	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Import</button>
 </div>
 
-{#if tab === "import"}
+{#if tab === "shop"}
+<div class="console">
+	<section class="panel"><h2 class="panel-title">Shop</h2><ShopApp /></section>
+	<section class="panel"><h2 class="panel-title">Loot</h2><LootApp /></section>
+</div>
+{:else if tab === "import"}
 <div class="console">
 	<section class="panel battle-col">
 		<h2 class="panel-title">Import from Foundry</h2>
@@ -255,6 +283,22 @@
 		</section>
 	{/if}
 
+	<!-- Trades waiting for the DM -->
+	{#if pendingTrades.length}
+		<section class="panel trades-col">
+			<h2 class="panel-title">Trades to approve</h2>
+			<ul class="tlist">
+				{#each pendingTrades as t (t.id)}
+					<li>
+						<span>{c.trainers.find((x) => x.id === t.from_trainer)?.name} ⇄ {c.trainers.find((x) => x.id === t.to_trainer)?.name}: {tradeText(t.offer)} for {tradeText(t.request)}</span>
+						<button class="btn mint small" onclick={() => approve(t.id, true)}>Approve</button>
+						<button class="btn ghost small" onclick={() => approve(t.id, false)}>Decline</button>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<!-- Audit log -->
 	<section class="panel log">
 		<h2 class="panel-title">Change log</h2>
@@ -313,6 +357,10 @@
 	.trainers, .detail { grid-column: 1; }
 	.log { grid-column: 2; grid-row: 1 / span 2; max-height: 720px; display: flex; flex-direction: column; }
 	.settings { grid-column: 2; }
+	.trades-col { grid-column: 1 / -1; }
+	.tlist { list-style: none; margin: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+	.tlist li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.tlist span { flex: 1; }
 	@media (max-width: 1000px) {
 		.console { grid-template-columns: minmax(0, 1fr); padding: 12px; }
 		.trainers, .detail, .log, .settings, .enc .encounter-gen, .enc .saved-col, .enc .npc-col { grid-column: 1; grid-row: auto; }

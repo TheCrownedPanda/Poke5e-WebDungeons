@@ -17,6 +17,8 @@ export type CampaignSettingsRow = {
 	/** milestone leveling: players may level their own trainer up to milestoneLevel while this is on */
 	milestoneUnlocked?: boolean,
 	milestoneLevel?: number | null,
+	/** trades between players wait for the DM's approval */
+	tradeApproval?: boolean,
 }
 
 let channelSeq = 0
