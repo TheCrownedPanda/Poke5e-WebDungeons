@@ -48,7 +48,7 @@
 		{/each}
 	</ol>
 	<div class="actions">
-		<button class="btn mint" onclick={() => game.healAll()}>Heal all</button>
+		<button class="btn mint" disabled={!game.party.length} onclick={() => game.healAll()}>Heal all</button>
 	</div>
 </section>
 

@@ -270,3 +270,45 @@ describe("password recovery", () => {
 		}
 	})
 })
+
+describe("trainer storage (phase 3)", () => {
+	test("a player creates exactly one trainer for themselves, with campaign starting money", async () => {
+		const settings = (await dm.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		await dm.from("campaigns").update({ settings: { ...settings, startingMoney: 3000 } }).eq("id", campaignId)
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		await signUp(`dawn_${run}`, code)
+		const dawn = await signedIn(`dawn_${run}`)
+		const { data: id, error } = await dawn.rpc("create_my_trainer", { _campaign: campaignId, _name: "Dawn" })
+		expect(error).toBeNull()
+		const row = (await dawn.from("campaign_trainers").select("money, level").eq("id", id).single()).data
+		expect(row).toEqual({ money: 3000, level: 1 })
+		expect((await dawn.rpc("create_my_trainer", { _campaign: campaignId, _name: "Dawn 2" })).error).not.toBeNull()
+		expect((await outsider.rpc("create_my_trainer", { _campaign: campaignId, _name: "Spy" })).error).not.toBeNull()
+		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
+	})
+
+	test("arrange_pokemon applies a whole party/PC layout atomically", async () => {
+		const { data: rows } = await ash.from("campaign_pokemon").select("id, location, slot").eq("trainer_id", ashTrainer).order("slot")
+		const all = rows!.map((r) => r.id)
+		const party = all.slice(0, 2).reverse()
+		const box0 = all.slice(2)
+		expect((await ash.rpc("arrange_pokemon", { _trainer: ashTrainer, _party: party, _boxes: [box0] })).error).toBeNull()
+		const { data: after } = await ash.from("campaign_pokemon").select("id, location, box, slot").eq("trainer_id", ashTrainer)
+		const partyNow = after!.filter((r) => r.location === "party").sort((a, b) => a.slot - b.slot).map((r) => r.id)
+		expect(partyNow).toEqual(party)
+		expect(after!.filter((r) => r.location === "box").length).toBe(box0.length)
+	})
+
+	test("arrange_pokemon refuses bad layouts and other players' trainers", async () => {
+		const { data: rows } = await ash.from("campaign_pokemon").select("id").eq("trainer_id", ashTrainer)
+		const all = rows!.map((r) => r.id)
+		// too many in party
+		expect((await ash.rpc("arrange_pokemon", { _trainer: ashTrainer, _party: all.slice(0, 7), _boxes: [all.slice(7)] })).error?.message).toMatch(/Party is full/)
+		// missing a Pokémon
+		expect((await ash.rpc("arrange_pokemon", { _trainer: ashTrainer, _party: all.slice(0, 1), _boxes: [] })).error).not.toBeNull()
+		// someone else's Pokémon smuggled in
+		expect((await ash.rpc("arrange_pokemon", { _trainer: ashTrainer, _party: [mistyMon], _boxes: [all] })).error).not.toBeNull()
+		// someone else's trainer
+		expect((await ash.rpc("arrange_pokemon", { _trainer: mistyTrainer, _party: [mistyMon], _boxes: [] })).error).not.toBeNull()
+	})
+})

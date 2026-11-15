@@ -52,8 +52,13 @@ export function pick<T>(items: T[], rng: Rng): T {
 	return items[Math.floor(rng() * items.length)]
 }
 
+/** A UUID v4 (the database id format). Uses the given RNG so seeded tests stay repeatable. */
 export function newId(rng: Rng = Math.random): string {
-	return Array.from({ length: 12 }, () => Math.floor(rng() * 36).toString(36)).join("")
+	const hex = Array.from({ length: 32 }, () => Math.floor(rng() * 16).toString(16))
+	hex[12] = "4"
+	hex[16] = "89ab"[Math.floor(rng() * 4)]
+	const h = hex.join("")
+	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
 /** Rolls a full Pokémon instance of a species at a level: HP, 4 moves, nature, non-hidden ability, shiny. */

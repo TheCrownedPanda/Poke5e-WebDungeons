@@ -13,6 +13,7 @@
 	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
 	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
 	import CampaignPanel from "$lib/campaign/ui/CampaignPanel.svelte"
+	import TrainerSetup from "$lib/campaign/ui/TrainerSetup.svelte"
 	import { sessionState as s } from "$lib/campaign/session.svelte"
 	import type { OwnedPokemon } from "$lib/campaign/types"
 	import { Url } from "$lib/site/url"
@@ -30,8 +31,8 @@
 	// Load the board for whichever account + campaign is active.
 	$effect(() => {
 		const uid = s.profile?.user_id
-		const cid = s.currentId
-		if (uid && cid) void game.init(`${uid}:${cid}`, s.profile?.display_name)
+		const current = s.current
+		if (uid && current) void game.init({ campaignId: current.campaign_id, userId: uid, isDm: current.role === "dm", settings: current.campaigns.settings })
 	})
 
 	const select = (p: OwnedPokemon) => selected = p.id
@@ -88,7 +89,9 @@
 	{:else if !s.current}
 		<CampaignGate />
 	{:else if game.error}
-		<p class="fatal panel">Couldn't load game data: {game.error}</p>
+		<p class="fatal panel">Couldn't load the game: {game.error}</p>
+	{:else if !game.loading && !game.trainer && (game.needsTrainer || (game.isDm && game.trainers.length === 0))}
+		<TrainerSetup />
 	{:else if !game.trainer}
 		<p class="loading px">Loading…</p>
 	{:else}

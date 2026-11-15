@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { game } from "../store.svelte"
 	import { spriteOf } from "../gameData"
+	import DmTools from "./DmTools.svelte"
 
 	let biome = $state("forest")
 	let level = $state(2)
@@ -31,9 +32,11 @@
 		</div>
 	</div>
 
+	{#if game.isDm}
+	<DmTools />
 	<div class="panel explore">
 		<h2 class="panel-title">Encounter <span class="tag">DM preview</span></h2>
-		<p class="hint">Encounters will come from your DM. Until the DM console is built, roll one here to try the screen.</p>
+		<p class="hint">Runs on {game.trainer?.name}'s team. Catches are saved to their trainer. Sending encounters to players' screens comes with the encounter tools.</p>
 		<form class="controls" onsubmit={(e) => { e.preventDefault(); game.startWildEncounter(biome, level) }}>
 			<label>
 				<span class="px">Habitat</span>
@@ -49,6 +52,12 @@
 			<button class="btn red go" type="submit">Go!</button>
 		</form>
 	</div>
+	{:else}
+	<div class="panel explore">
+		<h2 class="panel-title">Encounter</h2>
+		<p class="hint waiting">Waiting for your DM… Wild Pokémon and trainer battles they start will appear here.</p>
+	</div>
+	{/if}
 
 	<div class="panel journal">
 		<h2 class="panel-title">Journal</h2>
@@ -75,6 +84,7 @@
 	.controls input { width: 80px; }
 	.go { flex: 1; min-width: 100px; }
 
+	.waiting { padding-bottom: 14px; }
 	.journal { flex: 1; min-height: 120px; display: flex; flex-direction: column; }
 	.journal ul { list-style: none; margin: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 	.muted { color: var(--g-muted); }
