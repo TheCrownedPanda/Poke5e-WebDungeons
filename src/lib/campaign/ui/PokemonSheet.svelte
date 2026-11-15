@@ -35,6 +35,8 @@
 		if (!movesError) editingMoves = false
 	}
 	let nickname = $derived(p?.nickname ?? "")
+	/** the name is plain text until Edit is pressed (an input here grabbed focus and popped up phone keyboards) */
+	let renaming = $state(false)
 
 	$effect(() => {
 		dialog?.showModal()
@@ -42,7 +44,9 @@
 
 	const saveNickname = () => {
 		if (p && (nickname.trim() || null) !== p.nickname) game.updatePokemon({ ...p, nickname: nickname.trim() || null }, `Renamed ${species?.name} to ${nickname.trim() || species?.name}.`)
+		renaming = false
 	}
+	const cancelRename = () => { nickname = p?.nickname ?? ""; renaming = false }
 	const sign = (n: number) => n >= 0 ? `+${n}` : `${n}`
 </script>
 
@@ -53,10 +57,21 @@
 				<img class="sprite" src={spriteOf(species, p.shiny)} alt={species.name} width="96" height="96" />
 			</div>
 			<div class="id">
-				<label class="nick">
-					<span class="sr-only">Nickname</span>
-					<input bind:value={nickname} placeholder={species.name} onblur={saveNickname} onkeydown={(e) => e.key === "Enter" && saveNickname()} maxlength="24" />
-				</label>
+				{#if renaming}
+					<form class="nick" onsubmit={(e) => { e.preventDefault(); saveNickname() }}>
+						<label><span class="sr-only">Nickname</span>
+							<!-- svelte-ignore a11y_autofocus -->
+							<input bind:value={nickname} placeholder={species.name} maxlength="24" autofocus onkeydown={(e) => e.key === "Escape" && (e.preventDefault(), cancelRename())} />
+						</label>
+						<button class="btn mint xs">Save</button>
+						<button type="button" class="btn ghost xs" onclick={cancelRename}>Cancel</button>
+					</form>
+				{:else}
+					<div class="nick">
+						<h2 class="name">{p.nickname || species.name}</h2>
+						<button class="btn ghost xs" onclick={() => renaming = true} aria-label="Edit name">✎ Edit</button>
+					</div>
+				{/if}
 				<p class="species px">
 					<button class="linkish" onclick={() => popup.open({ kind: "species", id: species!.id })}>#{String(species.number).padStart(3, "0")} {species.name}</button>
 					{#if p.shiny}<span class="shiny">★ Shiny</span>{/if}
@@ -177,7 +192,11 @@
 	}
 	.art { width: 96px; height: 96px; flex: none; background: radial-gradient(circle, rgb(255 255 255 / 0.18), transparent 70%); }
 	.id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+	.nick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+	.nick label { flex: 1; min-width: 0; }
 	.nick input { width: 100%; font-weight: 700; font-size: 18px; background: rgb(0 0 0 / 0.25); }
+	.nick .name { margin: 0; font-size: 20px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.xs { min-height: 30px; padding: 2px 8px; font-size: 7px; flex: none; }
 	.species { margin: 0; font-size: 8px; }
 	.shiny { color: var(--g-gold); margin-left: 6px; }
 	.types { margin: 0; }
