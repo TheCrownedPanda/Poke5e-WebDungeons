@@ -14,6 +14,7 @@
 	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
 	import CampaignPanel from "$lib/campaign/ui/CampaignPanel.svelte"
 	import TrainerSetup from "$lib/campaign/ui/TrainerSetup.svelte"
+	import DmConsole from "$lib/campaign/ui/DmConsole.svelte"
 	import { sessionState as s } from "$lib/campaign/session.svelte"
 	import type { OwnedPokemon } from "$lib/campaign/types"
 	import { Url } from "$lib/site/url"
@@ -26,6 +27,7 @@
 	let selected = $state<string | null>(null)
 	let menuOpen = $state(false)
 	let campaignOpen = $state(false)
+	let dmView = $state<"board" | "console">("board")
 
 	onMount(() => { s.init() })
 	// Load the board for whichever account + campaign is active.
@@ -54,6 +56,12 @@
 			<span class="logo" aria-hidden="true"></span>
 			<span class="px title">Table Companion</span>
 		</div>
+		{#if s.isDm && s.current}
+			<div class="viewswitch px" role="tablist" aria-label="DM view">
+				<button role="tab" aria-selected={dmView === "board"} onclick={() => dmView = "board"}>Board</button>
+				<button role="tab" aria-selected={dmView === "console"} onclick={() => dmView = "console"}>Console</button>
+			</div>
+		{/if}
 		<div class="status px">
 			{#if s.current}
 				<button class="pill campaign" onclick={() => campaignOpen = true} title="Campaign">
@@ -90,6 +98,8 @@
 		<CampaignGate />
 	{:else if game.error}
 		<p class="fatal panel">Couldn't load the game: {game.error}</p>
+	{:else if s.isDm && dmView === "console" && game.data}
+		<DmConsole />
 	{:else if !game.loading && !game.trainer && (game.needsTrainer || (game.isDm && game.trainers.length === 0))}
 		<TrainerSetup />
 	{:else if !game.trainer}
@@ -162,6 +172,11 @@
 	.menu a:hover, .menu-item:hover { background: var(--g-panel-3); }
 	.campaign { cursor: pointer; color: var(--g-text); font: inherit; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.campaign .dm { color: var(--g-red); margin-left: 6px; }
+	.viewswitch { display: flex; flex: none; border: 2px solid var(--g-edge); border-radius: 4px; overflow: hidden; }
+	.status { min-width: 0; overflow: hidden; }
+	.viewswitch button { all: unset; cursor: pointer; font-size: 8px; padding: 9px 12px; color: var(--g-muted); background: var(--g-panel-2); }
+	.viewswitch button[aria-selected="true"] { background: var(--g-red); color: #fff; }
+	.viewswitch button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
 
 	.board {
 		flex: 1;

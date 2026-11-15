@@ -312,3 +312,85 @@ describe("trainer storage (phase 3)", () => {
 		expect((await ash.rpc("arrange_pokemon", { _trainer: mistyTrainer, _party: [mistyMon], _boxes: [] })).error).not.toBeNull()
 	})
 })
+
+describe("DM console (phase 4)", () => {
+	const latest = async (table: string) =>
+		(await dm.from("campaign_audit").select("*").eq("campaign_id", campaignId).eq("table_name", table).order("id", { ascending: false }).limit(1).single()).data!
+
+	test("every change is logged with who did it; players can't read the log", async () => {
+		await ash.from("campaign_pokemon").update({ nickname: "Logged" }).eq("id", ashMon)
+		const row = await latest("campaign_pokemon")
+		expect(row.actor).toBe(ashId)
+		expect(row.action).toBe("UPDATE")
+		expect(row.summary).toMatch(/nickname .* → Logged/)
+		expect((await ash.from("campaign_audit").select("id").eq("campaign_id", campaignId)).data).toHaveLength(0)
+	})
+
+	test("undo restores an update", async () => {
+		await dm.from("campaign_trainers").update({ money: 4242 }).eq("id", mistyTrainer)
+		const entry = await latest("campaign_trainers")
+		expect((await dm.rpc("undo_audit", { _id: entry.id })).error).toBeNull()
+		expect((await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data?.money).toBe(800)
+		expect((await dm.rpc("undo_audit", { _id: entry.id })).error?.message).toMatch(/already undone/)
+	})
+
+	test("undo removes an insert and brings back a delete (inventory composite key)", async () => {
+		await dm.from("campaign_inventory").insert({ trainer_id: mistyTrainer, item_id: "great-ball", quantity: 3 })
+		const ins = await latest("campaign_inventory")
+		await dm.rpc("undo_audit", { _id: ins.id })
+		expect((await service.from("campaign_inventory").select().eq("trainer_id", mistyTrainer).eq("item_id", "great-ball")).data).toHaveLength(0)
+
+		await dm.from("campaign_inventory").insert({ trainer_id: mistyTrainer, item_id: "potion", quantity: 2 })
+		await dm.from("campaign_inventory").update({ quantity: 9 }).eq("trainer_id", mistyTrainer).eq("item_id", "potion")
+		await dm.rpc("undo_audit", { _id: (await latest("campaign_inventory")).id })
+		expect((await service.from("campaign_inventory").select("quantity").eq("trainer_id", mistyTrainer).eq("item_id", "potion").single()).data?.quantity).toBe(2)
+
+		await dm.from("campaign_inventory").delete().eq("trainer_id", mistyTrainer).eq("item_id", "potion")
+		await dm.rpc("undo_audit", { _id: (await latest("campaign_inventory")).id })
+		expect((await service.from("campaign_inventory").select("quantity").eq("trainer_id", mistyTrainer).eq("item_id", "potion").single()).data?.quantity).toBe(2)
+	})
+
+	test("undo brings back a deleted Pokémon", async () => {
+		const { data: p } = await dm.from("campaign_pokemon").insert(pokemonRow(mistyTrainer, { species_id: "psyduck", location: "box" })).select().single()
+		await dm.from("campaign_pokemon").delete().eq("id", p!.id)
+		await dm.rpc("undo_audit", { _id: (await latest("campaign_pokemon")).id })
+		expect((await service.from("campaign_pokemon").select("species_id").eq("id", p!.id).single()).data?.species_id).toBe("psyduck")
+	})
+
+	test("players can't undo or award", async () => {
+		const entry = await latest("campaign_trainers")
+		expect((await ash.rpc("undo_audit", { _id: entry.id })).error).not.toBeNull()
+		expect((await ash.rpc("dm_award", { _campaign: campaignId, _trainers: [ashTrainer], _exp: 1000, _money: 1000 })).error).not.toBeNull()
+		expect((await ash.rpc("dm_heal", { _campaign: campaignId, _trainers: [ashTrainer] })).error).not.toBeNull()
+	})
+
+	test("bulk award and heal", async () => {
+		const before = (await service.from("campaign_trainers").select("id, exp, money").in("id", [ashTrainer, mistyTrainer])).data!
+		expect((await dm.rpc("dm_award", { _campaign: campaignId, _trainers: [ashTrainer, mistyTrainer], _exp: 100, _money: 50, _pokemon_exp: 25 })).error).toBeNull()
+		const after = (await service.from("campaign_trainers").select("id, exp, money").in("id", [ashTrainer, mistyTrainer])).data!
+		for (const b of before) {
+			const a = after.find((x) => x.id === b.id)!
+			expect(a.exp - b.exp).toBe(100)
+			expect(a.money - b.money).toBe(50)
+		}
+		expect((await service.from("campaign_pokemon").select("exp").eq("id", mistyMon).single()).data?.exp).toBe(25)
+
+		await dm.from("campaign_pokemon").update({ hp_current: 3, status: ["burned"], moves: [{ moveId: "thunder-shock", ppUsed: 4 }] }).eq("id", mistyMon)
+		expect((await dm.rpc("dm_heal", { _campaign: campaignId, _trainers: [mistyTrainer] })).error).toBeNull()
+		const healed = (await service.from("campaign_pokemon").select("hp_current, hp_max, status, moves").eq("id", mistyMon).single()).data!
+		expect(healed.hp_current).toBe(healed.hp_max)
+		expect(healed.status).toEqual([])
+		expect(healed.moves[0].ppUsed).toBe(0)
+	})
+})
+
+test("a DM can delete a whole campaign with trainers, Pokémon and history", async () => {
+	const { data: id } = await dm.rpc("create_campaign", { _name: `Doomed ${run}` })
+	const { data: t } = await dm.from("campaign_trainers").insert({ campaign_id: id, name: "Temp" }).select().single()
+	await dm.from("campaign_pokemon").insert({ ...pokemonRow(t!.id), campaign_id: id })
+	await dm.from("campaign_inventory").insert({ trainer_id: t!.id, item_id: "potion", quantity: 1 })
+	const del = await dm.from("campaigns").delete().eq("id", id).select()
+	expect(del.error).toBeNull()
+	expect(del.data).toHaveLength(1)
+	expect((await service.from("campaign_pokemon").select("id").eq("campaign_id", id)).data).toHaveLength(0)
+})

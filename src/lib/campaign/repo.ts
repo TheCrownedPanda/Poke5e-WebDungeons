@@ -60,6 +60,8 @@ const must = <T>(res: { data: T | null, error: unknown }): T => {
 	return res.data as T
 }
 
+let channelSeq = 0
+
 export const repo = {
 	async trainers(campaignId: string): Promise<TrainerRow[]> {
 		return must(await db.from("campaign_trainers").select("*").eq("campaign_id", campaignId).order("created_at"))
@@ -129,7 +131,7 @@ export const repo = {
 	 * sleeping phone or background tab comes back, since sockets can drop events while suspended.
 	 */
 	subscribe(trainerId: string, onChange: () => void): () => void {
-		const channel: RealtimeChannel = db.channel(`trainer:${trainerId}`)
+		const channel: RealtimeChannel = db.channel(`trainer:${trainerId}:${++channelSeq}`)
 			.on("postgres_changes", { event: "*", schema: "public", table: "campaign_trainers", filter: `id=eq.${trainerId}` }, onChange)
 			.on("postgres_changes", { event: "*", schema: "public", table: "campaign_pokemon", filter: `trainer_id=eq.${trainerId}` }, onChange)
 			.on("postgres_changes", { event: "*", schema: "public", table: "campaign_inventory", filter: `trainer_id=eq.${trainerId}` }, onChange)
