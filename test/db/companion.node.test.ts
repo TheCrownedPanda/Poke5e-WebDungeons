@@ -236,3 +236,37 @@ describe("writing", () => {
 		expect((await ash.from("campaign_pokemon").update({ location: "party" }).eq("id", boxed.data!.id)).error?.message).toMatch(/Party is full/)
 	})
 })
+
+describe("password recovery", () => {
+	test("a DM resets a player's password; players can't reset anyone's", async () => {
+		expect((await dm.rpc("dm_reset_password", { _user: ashId, _new_password: "new-pass-1" })).error).toBeNull()
+		const c = client()
+		expect((await c.auth.signInWithPassword({ email: email(`ash_${run}`), password: "new-pass-1" })).error).toBeNull()
+		expect((await misty.rpc("dm_reset_password", { _user: ashId, _new_password: "hijacked" })).error).not.toBeNull()
+		expect((await outsider.rpc("dm_reset_password", { _user: ashId, _new_password: "hijacked" })).error).not.toBeNull()
+		await dm.rpc("dm_reset_password", { _user: ashId, _new_password: PASSWORD })
+	})
+
+	test("a wrong master code is refused", async () => {
+		const res = await client().rpc("master_reset_password", { _username: `misty_${run}`, _code: "definitely-wrong", _new_password: "hijacked" })
+		expect(res.error).not.toBeNull()
+		expect((await client().auth.signInWithPassword({ email: email(`misty_${run}`), password: PASSWORD })).error).toBeNull()
+	})
+
+	test("players can't set the master code", async () => {
+		expect((await ash.rpc("set_master_reset_code", { _code: "123456" })).error).not.toBeNull()
+	})
+
+	test("master code resets any account, username case-insensitive (only when the server has no code yet)", async () => {
+		const { data: hasCode } = await client().rpc("has_master_reset_code")
+		if (hasCode) return // never overwrite the owner's real code
+		expect((await dm.rpc("set_master_reset_code", { _code: `master-${run}` })).error).toBeNull()
+		try {
+			const res = await client().rpc("master_reset_password", { _username: `  MISTY_${run.toUpperCase()} `, _code: `master-${run}`, _new_password: "reset-pass" })
+			expect(res.error).toBeNull()
+			expect((await client().auth.signInWithPassword({ email: email(`misty_${run}`), password: "reset-pass" })).error).toBeNull()
+		} finally {
+			await dm.rpc("set_master_reset_code", { _code: null })
+		}
+	})
+})

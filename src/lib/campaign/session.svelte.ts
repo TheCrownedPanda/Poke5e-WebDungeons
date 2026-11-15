@@ -97,6 +97,28 @@ class SessionState {
 		this.memberships = []
 	}
 
+	/** "Forgot password?": anyone with the server's master code can set a new password, then we sign them in. */
+	async masterReset(username: string, code: string, newPassword: string): Promise<string | null> {
+		const { error } = await db.rpc("master_reset_password", { _username: username, _code: code, _new_password: newPassword })
+		if (error) return friendlyError(error)
+		return this.signIn(username, newPassword)
+	}
+
+	async hasMasterCode(): Promise<boolean> {
+		const { data } = await db.rpc("has_master_reset_code")
+		return data === true
+	}
+
+	async setMasterCode(code: string | null): Promise<string | null> {
+		const { error } = await db.rpc("set_master_reset_code", { _code: code })
+		return error ? friendlyError(error) : null
+	}
+
+	async resetMemberPassword(userId: string, newPassword: string): Promise<string | null> {
+		const { error } = await db.rpc("dm_reset_password", { _user: userId, _new_password: newPassword })
+		return error ? friendlyError(error) : null
+	}
+
 	async checkInvite(code: string): Promise<string | null> {
 		const { data } = await db.rpc("check_invite", { _code: code })
 		return (data as string | null) ?? null

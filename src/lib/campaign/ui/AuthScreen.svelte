@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { sessionState as s } from "../session.svelte"
 
-	type Mode = "signin" | "join" | "setup"
+	type Mode = "signin" | "join" | "setup" | "forgot"
 	let mode = $state<Mode>(s.needsSetup ? "setup" : "signin")
 	let username = $state("")
 	let displayName = $state("")
@@ -28,7 +28,9 @@
 		busy = true
 		error = mode === "signin"
 			? await s.signIn(username, password)
-			: await s.signUp({ username, displayName, password, inviteCode: mode === "join" ? code : undefined })
+			: mode === "forgot"
+				? await s.masterReset(username, code, password)
+				: await s.signUp({ username, displayName, password, inviteCode: mode === "join" ? code : undefined })
 		busy = false
 	}
 </script>
@@ -46,6 +48,9 @@
 			<p class="hint">No accounts exist yet. The first account is the Dungeon Master and can create campaigns and invite players.</p>
 		{:else if mode === "join"}
 			<h2 class="px">Join a campaign</h2>
+		{:else if mode === "forgot"}
+			<h2 class="px">Reset password</h2>
+			<p class="hint">Ask your DM for the master reset code, then choose a new password.</p>
 		{:else}
 			<h2 class="px">Sign in</h2>
 		{/if}
@@ -62,27 +67,34 @@
 			<span class="px">Username</span>
 			<input bind:value={username} autocomplete="username" autocapitalize="none" required />
 		</label>
-		{#if mode !== "signin"}
+		{#if mode === "forgot"}
+			<label>
+				<span class="px">Master reset code</span>
+				<input bind:value={code} autocomplete="off" autocapitalize="none" required />
+			</label>
+		{/if}
+		{#if mode === "join" || mode === "setup"}
 			<label>
 				<span class="px">Display name</span>
 				<input bind:value={displayName} placeholder="What the table calls you" />
 			</label>
 		{/if}
 		<label>
-			<span class="px">Password</span>
+			<span class="px">{mode === "forgot" ? "New password" : "Password"}</span>
 			<input type="password" bind:value={password} autocomplete={mode === "signin" ? "current-password" : "new-password"} required minlength="6" />
 		</label>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<button class="btn red" type="submit" disabled={busy || (mode === "join" && !campaignName)}>
-			{busy ? "…" : mode === "signin" ? "Continue" : mode === "setup" ? "Create DM account" : "Create account"}
+			{busy ? "…" : mode === "signin" ? "Continue" : mode === "setup" ? "Create DM account" : mode === "forgot" ? "Reset and sign in" : "Create account"}
 		</button>
 
 		{#if mode === "signin"}
-			<button type="button" class="link px" onclick={() => { mode = "join"; error = null }}>Have an invite code?</button>
-		{:else if mode === "join"}
-			<button type="button" class="link px" onclick={() => { mode = "signin"; error = null }}>I already have an account</button>
+			<button type="button" class="link px" onclick={() => { mode = "join"; error = null; code = "" }}>Have an invite code?</button>
+			<button type="button" class="link px" onclick={() => { mode = "forgot"; error = null; code = "" }}>Forgot password?</button>
+		{:else if mode === "join" || mode === "forgot"}
+			<button type="button" class="link px" onclick={() => { mode = "signin"; error = null }}>Back to sign in</button>
 		{/if}
 	</form>
 </div>

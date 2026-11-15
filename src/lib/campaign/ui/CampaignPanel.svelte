@@ -35,6 +35,24 @@
 	}
 	const inviteLink = (code: string) => `${window.location.origin}/play?invite=${code}`
 	const copy = (text: string) => navigator.clipboard?.writeText(text).catch(() => {})
+	let hasMaster = $state(false)
+	let masterCode = $state("")
+	let notice = $state<string | null>(null)
+	$effect(() => {
+		if (s.profile?.is_admin) s.hasMasterCode().then((v) => hasMaster = v)
+	})
+	const saveMaster = async (e: SubmitEvent) => {
+		e.preventDefault()
+		error = await s.setMasterCode(masterCode)
+		if (!error) { hasMaster = true; notice = "Master reset code saved. Keep it somewhere safe."; masterCode = "" }
+	}
+	const resetPassword = async (m: Member) => {
+		const pw = prompt(`New password for ${m.profile?.display_name ?? "this player"} (at least 6 characters):`)
+		if (!pw) return
+		error = await s.resetMemberPassword(m.user_id, pw)
+		notice = error ? null : `Password changed for @${m.profile?.username}. Tell them their new password.`
+	}
+
 	const remove = async (m: Member) => {
 		if (!confirm(`Remove ${m.profile?.display_name ?? "this player"} from the campaign?`)) return
 		error = await s.removeMember(m.user_id)
@@ -68,6 +86,7 @@
 						<span class="who">{m.profile?.display_name ?? "Unknown"} <small>@{m.profile?.username}</small></span>
 						<span class="chip" style:background={m.role === "dm" ? "var(--g-red-dark)" : "#2f7fd0"}>{m.role}</span>
 						{#if s.isDm && m.user_id !== s.profile?.user_id}
+							<button class="btn ghost small" onclick={() => resetPassword(m)}>Reset PW</button>
 							<button class="btn ghost small" onclick={() => remove(m)}>Remove</button>
 						{/if}
 					</li>
@@ -116,6 +135,20 @@
 			</section>
 		{/if}
 
+		{#if s.profile?.is_admin}
+			<section>
+				<h3 class="px">Master reset code</h3>
+				<p class="hint">
+					{hasMaster ? "Set. " : "Not set. "}Anyone with this code can reset any account's password from “Forgot password?” on the sign-in screen. Only the hash is stored, so if you forget it, just set a new one here.
+				</p>
+				<form class="pair" onsubmit={saveMaster}>
+					<input bind:value={masterCode} placeholder={hasMaster ? "New master code" : "Choose a master code"} minlength="6" required autocomplete="off" />
+					<button class="btn gold">{hasMaster ? "Change" : "Set code"}</button>
+				</form>
+			</section>
+		{/if}
+
+		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</div>
 
@@ -161,4 +194,6 @@
 	.hint { margin: 0; color: var(--g-muted); font-size: 13px; }
 	.error { margin: 0; color: #fff; background: var(--g-red-dark); padding: 8px 10px; border-radius: 4px; }
 	.me { font-size: 8px; color: var(--g-muted); }
+	.notice { margin: 0; color: #0d2a1e; background: var(--g-mint); padding: 8px 10px; border-radius: 4px; }
+	.hint + .pair { margin-top: 8px; }
 </style>
