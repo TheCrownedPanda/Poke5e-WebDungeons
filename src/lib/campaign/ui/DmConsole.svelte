@@ -7,6 +7,7 @@
 	import { DEFAULT_SETTINGS } from "../types"
 	import type { PokemonRow } from "../repo"
 	import SettingsForm from "./SettingsForm.svelte"
+	import { trainerIcon } from "../trainerSheet"
 	import { NATURES_2024 } from "../rules"
 	import EncounterGenerator from "./EncounterGenerator.svelte"
 	import NpcTrainerGenerator from "./NpcTrainerGenerator.svelte"
@@ -175,7 +176,7 @@
 						<tr class:sel={t.id === selectedTrainer} onclick={() => selectedTrainer = t.id}>
 							<td onclick={(e) => e.stopPropagation()}><input type="checkbox" aria-label="Select {t.name}" bind:group={checked} value={t.id} /></td>
 							<td><input class="txt" value={t.name} onchange={(e) => editTrainer(t.id, { name: e.currentTarget.value })} /></td>
-							<td class="muted">{c.ownerName(t)}</td>
+							<td class="muted who">{#if trainerIcon(t.sheet)}<img class="ticon" src={trainerIcon(t.sheet)} alt="" width="28" height="28" />{/if}{c.ownerName(t)}</td>
 							<td class="party">
 								{#each c.pokemonOf(t.id).filter((p) => p.location === "party") as p (p.id)}
 									<img class="sprite" src={spriteOf(game.species(p.species_id), p.shiny)} alt={speciesName(p.species_id)} title="{p.nickname || speciesName(p.species_id)} Lv{p.level}" width="32" height="32" />
@@ -338,6 +339,8 @@
 	.txt.sm { min-width: 70px; }
 	.n2 { width: 56px; } .n3 { width: 68px; } .n5 { width: 92px; }
 	.party { white-space: nowrap; }
+	.who { white-space: nowrap; }
+	.ticon { width: 28px; height: 28px; vertical-align: middle; image-rendering: pixelated; margin-right: 4px; }
 	.party img { width: 32px; height: 32px; }
 	td small { display: block; font-size: 12px; }
 	select.nature { min-height: 24px; padding: 0 4px; font-size: 12px; margin-top: 2px; }

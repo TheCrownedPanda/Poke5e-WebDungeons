@@ -3,6 +3,7 @@
 	import { spriteOf } from "../gameData"
 	import DmTools from "./DmTools.svelte"
 	import TrainerSheet from "./TrainerSheet.svelte"
+	import { trainerIcon } from "../trainerSheet"
 	import { TRAINER_LEVELS_2024 } from "../levelup"
 	import type { TrainerProgress } from "../repo"
 
@@ -37,7 +38,7 @@
 <section class="home">
 	<div class="card panel">
 		<div class="avatar">
-			{#if lead}<img class="sprite" src={spriteOf(leadSpecies, lead.shiny)} alt="" width="96" height="96" />{/if}
+			{#if trainerIcon(game.trainerRow?.sheet)}<img class="sprite" src={trainerIcon(game.trainerRow?.sheet)} alt="" width="96" height="96" />{:else if lead}<img class="sprite" src={spriteOf(leadSpecies, lead.shiny)} alt="" width="96" height="96" />{/if}
 		</div>
 		<div class="who">
 			{#if editingName}

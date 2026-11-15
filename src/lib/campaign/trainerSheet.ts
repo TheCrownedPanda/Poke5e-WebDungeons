@@ -42,15 +42,22 @@ export type TrainerSheet = {
 	age: string,
 	description: string,
 	notes: string,
+	/** trainer icon: a sprite id from static/assets/trainers (Pokémon Showdown trainer sprites) */
+	avatar: string,
 }
 
 export const DEFAULT_SHEET: TrainerSheet = {
 	attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
 	hpMax: 6, ac: 10, speed: 30, saves: [], skills: {}, path: "", specializations: [], origin: "", background: "",
-	feats: [], gender: "", age: "", description: "", notes: "",
+	feats: [], gender: "", age: "", description: "", notes: "", avatar: "",
 }
 
 export const TRAINER_HIT_DIE = "d6"
+
+export const trainerIcon = (sheet: unknown): string | null => {
+	const a = (sheet as { avatar?: string } | null)?.avatar
+	return a ? `/assets/trainers/${a}.png` : null
+}
 
 export function readSheet(raw: unknown): TrainerSheet {
 	const s = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainerSheet>

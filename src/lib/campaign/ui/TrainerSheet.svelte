@@ -9,6 +9,8 @@
 	import { TRAINER_LEVELS_2024 } from "../levelup"
 	import { typeColor } from "./types"
 	import HpBar from "./HpBar.svelte"
+	import TrainerIconPicker from "./TrainerIconPicker.svelte"
+	import { trainerIcon } from "../trainerSheet"
 
 	let { onclose }: { onclose: () => void } = $props()
 	let dialog: HTMLDialogElement
@@ -17,6 +19,7 @@
 	let hp = $state<number>(row?.hp_current ?? readSheet(row?.sheet).hpMax)
 	let editing = $state(false)
 	let featText = $state("")
+	let picking = $state(false)
 	let msg = $state<string | null>(null)
 
 	const level = game.trainer?.level ?? 1
@@ -51,6 +54,9 @@
 
 <dialog bind:this={dialog} class="ts" onclose={onclose} aria-label="Trainer sheet">
 	<header>
+		<button class="icon" disabled={!editing} onclick={() => picking = !picking} title={editing ? "Choose a trainer icon" : ""}>
+			{#if trainerIcon(sheet)}<img src={trainerIcon(sheet)} alt="" width="80" height="80" />{:else}<span class="px">?</span>{/if}
+		</button>
 		<div>
 			<h2 class="px">{game.trainer?.name}</h2>
 			<p class="sub">Trainer Lv {level} · {sheet.path || "No path yet"}{origin ? ` · ${origin.name}` : ""}</p>
@@ -60,6 +66,14 @@
 	</header>
 
 	<div class="body scroll">
+		{#if editing && picking}
+			<section class="pick">
+				<h3 class="px">Trainer icon</h3>
+				<TrainerIconPicker value={sheet.avatar} onpick={(id) => { sheet.avatar = id; picking = false }} />
+			</section>
+		{:else if editing}
+			<button class="btn sky sm" onclick={() => picking = true}>🧑 Choose trainer icon</button>
+		{/if}
 		<div class="row4">
 			<div class="box"><span class="px">Prof</span><b>+{prof}</b></div>
 			<div class="box"><span class="px">AC</span>{#if editing}<input type="number" bind:value={sheet.ac} />{:else}<b>{sheet.ac}</b>{/if}</div>
@@ -158,6 +172,11 @@
 	.ts::backdrop { background: rgb(5 6 12 / 0.7); }
 	header { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 2px solid var(--g-edge); background: linear-gradient(135deg, #2b2246, var(--g-panel-2)); }
 	header > div { flex: 1; }
+	.icon { all: unset; width: 72px; height: 72px; flex: none; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle, rgb(255 255 255 / 0.15), transparent 70%); border: 2px solid var(--g-line); overflow: hidden; }
+	.icon:not(:disabled) { cursor: pointer; border-color: var(--g-sky); }
+	.icon img { width: 100%; height: auto; image-rendering: pixelated; }
+	.icon span { font-size: 18px; color: var(--g-muted); }
+	.pick { display: flex; flex-direction: column; gap: 6px; }
 	h2 { font-size: 13px; margin: 0; }
 	.sub { margin: 6px 0 0; color: var(--g-muted); font-size: 14px; }
 	.sm { min-height: 34px; padding: 6px 10px; font-size: 8px; }
