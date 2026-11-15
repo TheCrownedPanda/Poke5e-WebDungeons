@@ -52,7 +52,7 @@
 	let ability = $derived(current?.kind === "ability" ? game.data?.abilities.get(current.id) : undefined)
 </script>
 
-<dialog bind:this={dialog} class="info" class:wide={current?.kind === "reference"} onclose={() => popup.close()} aria-label="Details">
+<dialog bind:this={dialog} class="info" class:wide={current?.kind === "reference"} class:tall={current?.kind === "species"} onclose={() => popup.close()} aria-label="Details">
 	{#if current}
 		<header>
 			{#if popup.stack.length > 1}<button class="btn ghost sm" onclick={() => popup.back()} aria-label="Back">◀</button>{/if}
@@ -117,6 +117,7 @@
 <style>
 	.info {
 		width: min(560px, calc(100vw - 24px));
+		max-height: calc(100vh - 24px);
 		max-height: calc(100dvh - 24px);
 		padding: 0;
 		color: var(--g-text);
@@ -126,13 +127,15 @@
 		border-radius: 8px;
 		flex-direction: column;
 	}
-	.info.wide { width: min(1100px, calc(100vw - 24px)); height: calc(100dvh - 24px); }
+	.info.wide { width: min(1100px, calc(100vw - 24px)); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+	/* Pokédex entries never collapse to just the title bar (older Safari sized a flex: 1 body to zero) */
+	.info.tall { height: min(900px, calc(100vh - 24px)); height: min(900px, calc(100dvh - 24px)); }
 	.info[open] { display: flex; }
 	.info::backdrop { background: rgb(5 6 12 / 0.7); }
 	header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 2px solid var(--g-edge); }
 	h2 { flex: 1; font-size: 12px; margin: 0; }
 	.sm { min-height: 34px; min-width: 34px; padding: 4px 8px; }
-	.body { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+	.body { padding: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
 	iframe { width: 100%; height: 100%; min-height: 70vh; border: 0; background: #fff; border-radius: 4px; }
 	.muted { color: var(--g-muted); margin: 0; }
 	.it-head { display: flex; align-items: center; gap: 12px; }
