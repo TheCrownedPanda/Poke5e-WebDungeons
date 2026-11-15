@@ -109,3 +109,21 @@ export function fullInfo(s: SpeciesData & { eggGroup?: string[], gender?: string
 		evolvesInto: lookup.evolutions.filter((e) => e.from === s.id).map((e) => ({ id: e.to, text: `${lookup.species(e.to)} (${conditionText(e)})` })),
 	}
 }
+
+/** DM "Force register": these species become seen (or seen + caught). Never downgrades a caught entry. */
+export function forceRegister(dex: Dex, ids: string[], level: "seen" | "caught"): Dex {
+	return {
+		...dex,
+		seen: [...new Set([...dex.seen, ...ids])],
+		caught: level === "caught" ? [...new Set([...dex.caught, ...ids])] : dex.caught,
+	}
+}
+
+/** DM "Share": everything any of these Pokédexes has seen/caught (shiny marks too). */
+export function mergeDexes(dexes: Dex[]): Dex {
+	return {
+		seen: [...new Set(dexes.flatMap((d) => [...d.seen, ...d.caught]))],
+		caught: [...new Set(dexes.flatMap((d) => d.caught))],
+		shiny: [...new Set(dexes.flatMap((d) => d.shiny ?? []))],
+	}
+}

@@ -62,6 +62,25 @@
 		(who === "all" || (who === "players") === !!t.owner_id)
 		&& (!findName.trim() || `${t.name} ${c.ownerName(t)}`.toLowerCase().includes(findName.trim().toLowerCase()))))
 	let filtered = $derived(who !== "all" || !!findName.trim())
+	/** NPCs still needed by a prepared or live encounter (can't be deleted) */
+	let npcsBusy = $state<string[]>([])
+	$effect(() => { void c.trainers; if (c.campaignId) void c.npcsInUse().then((ids) => npcsBusy = ids) })
+	let unusedNpcs = $derived(c.trainers.filter((t) => !t.owner_id && !npcsBusy.includes(t.id)))
+	const deleteNpc = async (t: { id: string, name: string }) => {
+		if (!confirm(`Delete the NPC “${t.name}” and their Pokémon? This can't be undone.`)) return
+		const r = await c.deleteNpcs([t.id])
+		report(r.error ?? (r.count ? null : "That NPC is still used by a prepared or live encounter."), r.count ? `Deleted ${t.name}.` : undefined)
+		checked = checked.filter((id) => id !== t.id)
+		if (selectedTrainer === t.id) selectedTrainer = null
+	}
+	const deleteUnusedNpcs = async () => {
+		const n = unusedNpcs.length
+		if (!n || !confirm(`Delete ${n} unused NPC${n === 1 ? "" : "s"} (not in any prepared or live encounter) and their Pokémon? This can't be undone.`)) return
+		const r = await c.deleteNpcs(null)
+		report(r.error, `Deleted ${r.count} NPC${r.count === 1 ? "" : "s"}.`)
+		checked = checked.filter((id) => c.trainers.some((t) => t.id === id && t.owner_id))
+		selectedTrainer = null
+	}
 	let allChecked = $derived(shownTrainers.length > 0 && shownTrainers.every((t) => checked.includes(t.id)))
 	let itemList = $derived([...(game.data?.items.values() ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
 	const itemName = (id: string) => game.data?.items.get(id)?.name ?? id
@@ -219,13 +238,14 @@
 				{/each}
 			</div>
 			<input type="search" bind:value={findName} placeholder="Find a trainer…" aria-label="Find a trainer by name" />
+			{#if who === "npcs"}<button class="btn ghost danger-btn" disabled={!unusedNpcs.length} onclick={deleteUnusedNpcs} title="NPCs not used by any prepared or live encounter">🗑 Delete unused NPCs ({unusedNpcs.length})</button>{/if}
 		</div>
 		<div class="table-wrap scroll">
 			<table>
 				<thead>
 					<tr>
 						<th><input type="checkbox" aria-label="Select all" checked={allChecked} onchange={() => checked = allChecked ? checked.filter((id) => !shownTrainers.some((t) => t.id === id)) : [...new Set([...checked, ...shownTrainers.map((t) => t.id)])]} /></th>
-						<th>Trainer</th><th>Player</th><th>Party</th><th title="Party size (blank = campaign default)">Slots</th><th>Lv</th><th>XP</th><th>₽</th>
+						<th>Trainer</th><th>Player</th><th>Party</th><th title="Party size (blank = campaign default)">Slots</th><th>Lv</th><th>XP</th><th>₽</th><th></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -243,6 +263,11 @@
 							<td><input class="n2" type="number" min="1" max="20" value={t.level} onchange={(e) => editTrainer(t.id, { level: num(e) })} /></td>
 							<td><input class="n5" type="number" min="0" value={t.exp} onchange={(e) => editTrainer(t.id, { exp: num(e) })} /></td>
 							<td><input class="n5" type="number" min="0" value={t.money} onchange={(e) => editTrainer(t.id, { money: num(e) })} /></td>
+							<td onclick={(e) => e.stopPropagation()}>
+								{#if !t.owner_id}
+									<button class="btn ghost xsdel" disabled={npcsBusy.includes(t.id)} title={npcsBusy.includes(t.id) ? "Used by a prepared or live encounter" : "Delete this NPC"} aria-label="Delete {t.name}" onclick={() => deleteNpc(t)}>🗑</button>
+								{/if}
+							</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -390,6 +415,8 @@
 	.seg button { all: unset; cursor: pointer; padding: 6px 12px; font-size: 13px; background: var(--g-panel-2); color: var(--g-muted); }
 	.seg button.on { background: var(--g-red); color: #fff; }
 	.seg button small { opacity: 0.75; }
+	.danger-btn { min-height: 34px; padding: 4px 10px; font-size: 8px; color: #ffb3a8; }
+	.xsdel { min-height: 28px; padding: 2px 8px; font-size: 13px; }
 	.seg button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
 	.log { grid-column: 2; grid-row: 1 / span 2; max-height: 720px; display: flex; flex-direction: column; }
 	.settings { grid-column: 2; }

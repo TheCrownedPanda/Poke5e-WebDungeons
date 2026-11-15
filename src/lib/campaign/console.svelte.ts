@@ -105,6 +105,18 @@ class ConsoleState {
 	deleteTrainer(id: string) {
 		return this.run(db.from("campaign_trainers").delete().eq("id", id))
 	}
+	/** Deletes NPC trainers (ids, or every unused one when null); NPCs in a prepared/live encounter are kept. */
+	async deleteNpcs(ids: string[] | null): Promise<{ error: string | null, count: number }> {
+		const { data, error } = await db.rpc("delete_npcs", { _campaign: this.campaignId, _ids: ids })
+		if (error) return { error: friendlyError(error), count: 0 }
+		this.soon()
+		return { error: null, count: data as number }
+	}
+	/** NPCs a prepared or live encounter still needs */
+	async npcsInUse(): Promise<string[]> {
+		const { data } = await db.rpc("npcs_in_use", { _campaign: this.campaignId })
+		return (data ?? []) as string[]
+	}
 	updatePokemon(id: string, patch: Partial<PokemonRow>) {
 		return this.run(db.from("campaign_pokemon").update(patch).eq("id", id))
 	}

@@ -975,3 +975,21 @@ describe("shared map", () => {
 		expect((await dm.from("campaign_map_state").select("map_id").eq("campaign_id", campaignId).single()).data?.map_id).toBeNull()
 	})
 })
+
+describe("deleting NPCs", () => {
+	test("only the DM; only NPCs; never one still used by a prepared or live encounter", async () => {
+		const mk = async (name: string) => (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, name }).select("id").single()).data!.id as string
+		const [idle, busy, spare] = [await mk("Idle NPC"), await mk("Busy NPC"), await mk("Spare NPC")]
+		await dm.from("campaign_pokemon").insert(pokemonRow(idle, { slot: 0 }))
+		await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", title: "Busy", npc_trainer_id: busy }, _pokemon: [] })
+		expect((await ash.rpc("delete_npcs", { _campaign: campaignId, _ids: [idle] })).error).not.toBeNull()
+		expect((await dm.rpc("npcs_in_use", { _campaign: campaignId })).data).toContain(busy)
+		// a player trainer is never deleted, a busy NPC is skipped
+		expect((await dm.rpc("delete_npcs", { _campaign: campaignId, _ids: [idle, busy, ashTrainer] })).data).toBe(1)
+		expect((await dm.from("campaign_trainers").select("id").in("id", [idle, busy, ashTrainer])).data!.map((r) => r.id).sort()).toEqual([busy, ashTrainer].sort())
+		expect((await dm.from("campaign_pokemon").select("id").eq("trainer_id", idle)).data).toHaveLength(0)
+		// "all unused": removes Spare, keeps Busy
+		expect((await dm.rpc("delete_npcs", { _campaign: campaignId })).data).toBeGreaterThanOrEqual(1)
+		expect((await dm.from("campaign_trainers").select("id").in("id", [busy, spare])).data!.map((r) => r.id)).toEqual([busy])
+	})
+})

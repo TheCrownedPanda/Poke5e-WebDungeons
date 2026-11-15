@@ -7,7 +7,7 @@
 	import { battle } from "../battle.svelte"
 	import { popup } from "../popup.svelte"
 	import { spriteOf } from "../gameData"
-	import { counts, dexLabel, registerOwned, statusOf, type Dex } from "../tools/pokedex"
+	import { counts, dexLabel, forceRegister, mergeDexes, registerOwned, statusOf, type Dex } from "../tools/pokedex"
 	import { campaignDb as db } from "../supabase"
 	import { repo, rowToPokemon, type PokemonRow } from "../repo"
 
@@ -69,6 +69,29 @@
 		msg = `Owned Pokémon registered as caught for ${ids.length === 1 ? game.trainer?.name : `${ids.length} trainers`}.`
 		await game.refresh()
 	}
+	// Force register: the DM marks Pokémon as seen/caught for one trainer or every player.
+	let forceOpen = $state(false)
+	let forceName = $state("")
+	let forceScope = $state<"one" | "all">("all")
+	const playerIds = () => game.trainers.filter((t) => t.owner_id).map((t) => t.id)
+	const dexOf = (id: string) => (id === game.trainer?.id ? dex : game.trainers.find((t) => t.id === id)?.pokedex ?? { seen: [], caught: [] }) as Dex
+	async function force(level: "seen" | "caught") {
+		const sp = [...(game.data?.species.values() ?? [])].find((x) => x.name.toLowerCase() === forceName.trim().toLowerCase() || x.id === forceName.trim().toLowerCase())
+		if (!sp) { msg = "Pick a Pokémon from the list."; return }
+		const ids = forceScope === "one" ? [game.trainer!.id] : playerIds()
+		for (const id of ids) await repo.setPokedex(id, forceRegister(dexOf(id), [sp.id], level) as never)
+		msg = `${sp.name} registered as ${level} for ${ids.length === 1 && forceScope === "one" ? game.trainer?.name : "every player"}.`
+		forceName = ""
+		await game.refresh()
+	}
+	async function shareAll() {
+		const ids = playerIds()
+		if (!confirm("Give every player everything any player has seen or caught?")) return
+		const merged = mergeDexes(ids.map(dexOf))
+		for (const id of ids) await repo.setPokedex(id, merged as never)
+		msg = `Shared: every player now has ${merged.seen.length} seen / ${merged.caught.length} caught.`
+		await game.refresh()
+	}
 	async function clear(scope: "one" | "all") {
 		const ids = scope === "one" ? [game.trainer!.id] : game.trainers.filter((t) => t.owner_id).map((t) => t.id)
 		if (!confirm(scope === "one" ? `Erase ${game.trainer?.name}'s Pokédex?` : "Erase every player's Pokédex?")) return
@@ -84,17 +107,32 @@
 		{#if game.isDm}
 			<label class="view">Viewing
 				<select value={game.trainer?.id} onchange={(e) => game.selectTrainer(e.currentTarget.value)}>
-					{#each game.trainers as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+					<optgroup label="Players">{#each game.trainers.filter((t) => t.owner_id) as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
+					<optgroup label="NPCs">{#each game.trainers.filter((t) => !t.owner_id) as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
 				</select>
 			</label>
 			<div class="dm">
 				<button class="btn xs" onclick={() => registerOwnedFor("one")} title="Mark the viewed trainer's owned Pokémon as caught">✔ Register owned</button>
 				<button class="btn xs" onclick={() => registerOwnedFor("all")} title="Mark owned Pokémon as caught for every player">👥 Owned: all</button>
+				<button class="btn xs" aria-expanded={forceOpen} onclick={() => forceOpen = !forceOpen} title="Mark a Pokémon as seen or caught">⊕ Force register</button>
+				<button class="btn xs" onclick={shareAll} title="Every player gets everything any player has seen or caught">🤝 Share all</button>
 				<button class="btn xs danger" onclick={() => clear("one")} title="Erase this trainer's Pokédex">Clear</button>
 				<button class="btn xs danger" onclick={() => clear("all")} title="Erase every player's Pokédex">Clear all</button>
 			</div>
 		{/if}
 	</header>
+	{#if game.isDm && forceOpen}
+		<form class="force" onsubmit={(e) => e.preventDefault()}>
+			<input list="dex-force-species" bind:value={forceName} placeholder="Pokémon…" aria-label="Pokémon to register" />
+			<datalist id="dex-force-species">{#each species as s (s.id)}<option value={s.name}></option>{/each}</datalist>
+			<select bind:value={forceScope} aria-label="For whom">
+				<option value="all">All players</option>
+				<option value="one">{game.trainer?.name ?? "Viewed trainer"} only</option>
+			</select>
+			<button type="button" class="btn xs" disabled={!forceName.trim()} onclick={() => force("seen")}>👁 Seen</button>
+			<button type="button" class="btn xs gold" disabled={!forceName.trim()} onclick={() => force("caught")}>● Caught</button>
+		</form>
+	{/if}
 	{#if msg}<p class="msg">{msg}</p>{/if}
 
 	{#if fresh.length}
@@ -151,6 +189,9 @@
 </section>
 
 <style>
+	.force { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 12px 8px; }
+	.force input { flex: 1; min-width: 140px; min-height: 32px; }
+	.force select { min-height: 32px; }
 	.dex { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 10px; gap: 8px; }
 	.head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 	.count { font-size: 14px; }
