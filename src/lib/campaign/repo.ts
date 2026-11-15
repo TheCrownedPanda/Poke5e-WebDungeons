@@ -140,6 +140,10 @@ export const repo = {
 		must(await db.rpc("set_moves", { _pokemon: pokemonId, _moves: moveIds }))
 	},
 
+	async updateTrainerSheet(trainerId: string, sheet: Record<string, unknown>, hpCurrent: number | null): Promise<void> {
+		must(await db.from("campaign_trainers").update({ sheet, hp_current: hpCurrent }).eq("id", trainerId))
+	},
+
 	async setPokedex(trainerId: string, pokedex: Trainer["pokedex"]): Promise<void> {
 		must(await db.from("campaign_trainers").update({ pokedex }).eq("id", trainerId))
 	},

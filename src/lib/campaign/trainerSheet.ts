@@ -1,0 +1,71 @@
+// Trainer stat sheet stored in campaign_trainers.sheet (Poke5e 2024 trainer class).
+// Hit die d6 (Poke5e 2024 trainers), proficiency by level, Pokéslots/max SR from the 2024 trainer table.
+import type { Attribute, Attributes } from "./types"
+import { modifier, proficiencyBonus } from "./rules"
+
+export const SKILLS: { id: string, name: string, attr: Attribute }[] = [
+	{ id: "acrobatics", name: "Acrobatics", attr: "dex" },
+	{ id: "animal-handling", name: "Animal Handling", attr: "wis" },
+	{ id: "arcana", name: "Arcana", attr: "int" },
+	{ id: "athletics", name: "Athletics", attr: "str" },
+	{ id: "deception", name: "Deception", attr: "cha" },
+	{ id: "history", name: "History", attr: "int" },
+	{ id: "insight", name: "Insight", attr: "wis" },
+	{ id: "intimidation", name: "Intimidation", attr: "cha" },
+	{ id: "investigation", name: "Investigation", attr: "int" },
+	{ id: "medicine", name: "Medicine", attr: "wis" },
+	{ id: "nature", name: "Nature", attr: "int" },
+	{ id: "perception", name: "Perception", attr: "wis" },
+	{ id: "performance", name: "Performance", attr: "cha" },
+	{ id: "persuasion", name: "Persuasion", attr: "cha" },
+	{ id: "religion", name: "Religion", attr: "int" },
+	{ id: "sleight-of-hand", name: "Sleight of Hand", attr: "dex" },
+	{ id: "stealth", name: "Stealth", attr: "dex" },
+	{ id: "survival", name: "Survival", attr: "wis" },
+]
+
+export type TrainerSheet = {
+	attributes: Attributes,
+	hpMax: number,
+	ac: number,
+	speed: number,
+	saves: Attribute[],
+	/** 1 = proficient, 2 = expertise */
+	skills: Record<string, 1 | 2>,
+	path: string,
+	/** Pokémon types of the chosen specializations (Poke5e SpecializationList keys) */
+	specializations: string[],
+	origin: string,
+	background: string,
+	feats: string[],
+	gender: string,
+	age: string,
+	description: string,
+	notes: string,
+}
+
+export const DEFAULT_SHEET: TrainerSheet = {
+	attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+	hpMax: 6, ac: 10, speed: 30, saves: [], skills: {}, path: "", specializations: [], origin: "", background: "",
+	feats: [], gender: "", age: "", description: "", notes: "",
+}
+
+export const TRAINER_HIT_DIE = "d6"
+
+export function readSheet(raw: unknown): TrainerSheet {
+	const s = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainerSheet>
+	return { ...DEFAULT_SHEET, ...s, attributes: { ...DEFAULT_SHEET.attributes, ...(s.attributes ?? {}) } }
+}
+
+export function skillBonus(sheet: TrainerSheet, level: number, skill: string): number {
+	const s = SKILLS.find((x) => x.id === skill)
+	if (!s) return 0
+	return modifier(sheet.attributes[s.attr]) + (sheet.skills[skill] ?? 0) * proficiencyBonus(level)
+}
+
+export function saveBonus(sheet: TrainerSheet, level: number, attr: Attribute): number {
+	return modifier(sheet.attributes[attr]) + (sheet.saves.includes(attr) ? proficiencyBonus(level) : 0)
+}
+
+/** Specializations granted by the 2024 trainer table at levels 1, 7 and 18. */
+export const specializationSlots = (level: number) => 1 + (level >= 7 ? 1 : 0) + (level >= 18 ? 1 : 0)

@@ -48,6 +48,7 @@ export type ItemData = {
 
 export type GameData = {
 	evolutions: EvolutionData[],
+	origins: { id: string, name: string, description: string }[],
 	species: Map<string, SpeciesData>,
 	moves: Map<string, MoveData>,
 	items: Map<string, ItemData>,
@@ -64,13 +65,14 @@ export function loadGameData(fetcher: typeof fetch = fetch): Promise<GameData> {
 			if (!res.ok) throw new Error(`Could not load ${path} (${res.status})`)
 			return res.json() as Promise<T>
 		}
-		const [pokemon, moves, items, abilities, biomes, evolution] = await Promise.all([
+		const [pokemon, moves, items, abilities, biomes, evolution, origins] = await Promise.all([
 			get<{ items: SpeciesData[] }>("/data/pokemon.json"),
 			get<{ moves: MoveData[] }>("/data/moves.json"),
 			get<{ items: ItemData[] }>("/data/items.json"),
 			get<{ items: { id: string, name: string, description: string }[] }>("/data/abilities.json"),
 			get<{ items: { id: string, name: string }[] }>("/data/biomes.json"),
 			get<{ items: EvolutionData[] }>("/data/evolution.json"),
+			get<{ items: { id: string, name: string, description: string }[] }>("/data/origins.json"),
 		])
 		return {
 			species: new Map(pokemon.items.map((s) => [s.id, s])),
@@ -79,6 +81,7 @@ export function loadGameData(fetcher: typeof fetch = fetch): Promise<GameData> {
 			abilities: new Map(abilities.items.map((a) => [a.id, a])),
 			biomes: biomes.items,
 			evolutions: evolution.items,
+			origins: origins.items,
 		}
 	})()
 	cache.catch(() => { cache = null })

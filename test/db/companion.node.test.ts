@@ -652,6 +652,14 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await misty.rpc("use_item", { _trainer: mistyTrainer, _item: "potion", _target: ashMon, _heal: 5 })).error).not.toBeNull()
 	})
 
+	test("players edit their own trainer sheet (not others'); level and money stay DM-only", async () => {
+		const sheet = { attributes: { str: 10, dex: 14, con: 12, int: 13, wis: 15, cha: 8 }, hpMax: 9, ac: 12, path: "Researcher", skills: { nature: 1 } }
+		expect((await ash.from("campaign_trainers").update({ sheet, hp_current: 7 }).eq("id", ashTrainer)).error).toBeNull()
+		expect((await service.from("campaign_trainers").select("sheet").eq("id", ashTrainer).single()).data!.sheet.path).toBe("Researcher")
+		expect((await ash.from("campaign_trainers").update({ sheet: {} }).eq("id", mistyTrainer).select()).data ?? []).toHaveLength(0)
+		expect((await ash.from("campaign_trainers").update({ sheet, money: 1 }).eq("id", ashTrainer)).error).not.toBeNull()
+	})
+
 	test("players change their own Pokémon's moves to anything learnable at its level; PP kept", async () => {
 		const id = (await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { species_id: "bulbasaur", level: 6, location: "box", moves: [{ moveId: "tackle", ppUsed: 4 }] })).select("id").single()).data!.id
 		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["tackle", "vine-whip", "razor-leaf", "growl"] })).error).toBeNull()

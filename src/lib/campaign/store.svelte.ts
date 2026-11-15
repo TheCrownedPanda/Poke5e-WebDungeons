@@ -229,6 +229,21 @@ class Game {
 		await this.addOwned(p, `${t.name} received ${sp.name} (Lv ${p.level}).`, opts.to === "pc")
 	}
 
+	/** The current trainer's database row (stat sheet, HP, party size...). */
+	get trainerRow(): TrainerRow | undefined { return this.trainers.find((x) => x.id === this.trainer?.id) }
+
+	async saveTrainerSheet(sheet: Record<string, unknown>, hpCurrent: number | null): Promise<string | null> {
+		const t = this.trainer
+		if (!t || !this.ctx) return "Not loaded."
+		try {
+			await repo.updateTrainerSheet(t.id, sheet, hpCurrent)
+			this.trainers = await repo.trainers(this.ctx.campaignId)
+			return null
+		} catch (e) {
+			return friendlyError(e)
+		}
+	}
+
 	/** Change a Pokémon's moves (anything it learns at its level or lower, or already knows; max 4). */
 	async setMoves(p: OwnedPokemon, moveIds: string[]): Promise<string | null> {
 		try {

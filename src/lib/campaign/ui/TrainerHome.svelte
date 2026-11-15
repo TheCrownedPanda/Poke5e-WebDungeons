@@ -2,6 +2,7 @@
 	import { game } from "../store.svelte"
 	import { spriteOf } from "../gameData"
 	import DmTools from "./DmTools.svelte"
+	import TrainerSheet from "./TrainerSheet.svelte"
 	import { TRAINER_LEVELS_2024 } from "../levelup"
 	import type { TrainerProgress } from "../repo"
 
@@ -15,6 +16,7 @@
 	// Trainer level progress, re-read whenever the trainer's data changes (levels, Pokédex, Pokémon levels).
 	let progress = $state<TrainerProgress | null>(null)
 	let levelMsg = $state<string | null>(null)
+	let sheetOpen = $state(false)
 	$effect(() => {
 		void game.trainer
 		game.trainerProgress().then((p) => progress = p)
@@ -43,6 +45,7 @@
 			{/if}
 			<p class="px meta">Trainer Lv {game.trainer?.level} · ₽{game.trainer?.money.toLocaleString()}</p>
 			<p class="px meta">Dex {game.trainer?.pokedex.caught.length} caught / {game.trainer?.pokedex.seen.length} seen</p>
+			<button class="btn sky small sheetbtn" onclick={() => sheetOpen = true}>📋 Trainer sheet</button>
 			{#if progress && progress.level < 20}
 				<div class="tl">
 					{#if progress.method === "milestone"}
@@ -81,6 +84,8 @@
 	</div>
 </section>
 
+{#if sheetOpen}<TrainerSheet onclose={() => sheetOpen = false} />{/if}
+
 <style>
 	.home { display: flex; flex-direction: column; gap: 14px; min-height: 0; height: 100%; }
 	.card { display: flex; gap: 14px; align-items: center; padding: 14px; background: linear-gradient(135deg, #2b2246, var(--g-panel) 60%); }
@@ -93,6 +98,7 @@
 	.tl .track { flex: 1; min-width: 80px; height: 6px; background: #0b0d14; border: 2px solid var(--g-edge); border-radius: 3px; overflow: hidden; }
 	.tl .fill { height: 100%; background: var(--g-gold); }
 	.small { min-height: 32px; padding: 6px 10px; font-size: 8px; }
+	.sheetbtn { align-self: flex-start; margin-top: 4px; }
 	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 
 	.explore .hint { margin: 10px 12px 0; color: var(--g-muted); font-size: 13px; }
