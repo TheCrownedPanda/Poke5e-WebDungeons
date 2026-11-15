@@ -6,6 +6,7 @@
 	import { spriteOf } from "../gameData"
 	import { DEFAULT_SETTINGS } from "../types"
 	import type { PokemonRow } from "../repo"
+	import SettingsForm from "./SettingsForm.svelte"
 
 	let selectedTrainer = $state<string | null>(null)
 	let checked = $state<string[]>([])
@@ -60,10 +61,9 @@
 		if (!confirm(`Release ${p.nickname || speciesName(p.species_id)}? (You can undo this from the log.)`)) return
 		report(await c.deletePokemon(p.id))
 	}
-	const saveSettings = async (e: SubmitEvent) => {
-		e.preventDefault()
-		report(await c.saveSettings({ ...settings }), "Settings saved.")
-		game.settings = { ...game.settings, ...settings }
+	const saveSettings = async (next: CampaignSettingsRow) => {
+		report(await c.saveSettings(next), "Settings saved.")
+		game.settings = { ...game.settings, ...next }
 	}
 	const ago = (iso: string) => {
 		const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
@@ -197,21 +197,7 @@
 	<!-- Settings -->
 	<section class="panel settings">
 		<h2 class="panel-title">Campaign settings</h2>
-		<form onsubmit={saveSettings}>
-			<label><span class="px">Party size</span><input type="number" min="1" max="12" bind:value={settings.partySize} /></label>
-			<label><span class="px">PC box size</span><input type="number" min="6" max="60" bind:value={settings.boxSize} /></label>
-			<label><span class="px">Starting money</span><input type="number" min="0" bind:value={settings.startingMoney} /></label>
-			<label><span class="px">Shiny odds 1 in</span><input type="number" min="1" bind:value={settings.shinyOdds} /></label>
-			<label><span class="px">XP rules</span>
-				<select bind:value={settings.edition}><option value="2024">2024 formula</option><option value="2018">2018 table</option></select>
-			</label>
-			<label><span class="px">Players see others</span>
-				<select bind:value={settings.playerVisibility}>
-					<option value="summary">Summary (party)</option><option value="full">Full sheets</option><option value="none">Nothing</option>
-				</select>
-			</label>
-			<button class="btn red">Save settings</button>
-		</form>
+		{#key s.currentId}<SettingsForm initial={settings} onsave={saveSettings} />{/key}
 	</section>
 </div>
 
@@ -276,8 +262,4 @@
 	.what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 	.kind { background: var(--g-panel-3); margin: 0 4px; }
 
-	.settings form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
-	.settings label { display: flex; flex-direction: column; gap: 6px; }
-	.settings label span { font-size: 7px; color: var(--g-muted); text-transform: uppercase; }
-	.settings .btn { grid-column: 1 / -1; }
 </style>

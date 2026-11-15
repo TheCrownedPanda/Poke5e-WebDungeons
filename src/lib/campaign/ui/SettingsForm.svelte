@@ -1,0 +1,31 @@
+<script lang="ts">
+	import type { CampaignSettingsRow } from "../console.svelte"
+
+	let { initial, onsave }: { initial: CampaignSettingsRow, onsave: (s: CampaignSettingsRow) => void } = $props()
+	// Editable copy; the parent remounts this form (keyed) when the campaign changes.
+	// svelte-ignore state_referenced_locally
+	let settings = $state<CampaignSettingsRow>({ ...initial })
+</script>
+
+<form onsubmit={(e) => { e.preventDefault(); onsave({ ...settings }) }}>
+	<label><span class="px">Party size</span><input type="number" min="1" max="12" bind:value={settings.partySize} /></label>
+	<label><span class="px">PC box size</span><input type="number" min="6" max="60" bind:value={settings.boxSize} /></label>
+	<label><span class="px">Starting money</span><input type="number" min="0" bind:value={settings.startingMoney} /></label>
+	<label><span class="px">Shiny odds 1 in</span><input type="number" min="1" bind:value={settings.shinyOdds} /></label>
+	<label><span class="px">XP rules</span>
+		<select bind:value={settings.edition}><option value="2024">2024 formula</option><option value="2018">2018 table</option></select>
+	</label>
+	<label><span class="px">Players see others</span>
+		<select bind:value={settings.playerVisibility}>
+			<option value="summary">Summary (party)</option><option value="full">Full sheets</option><option value="none">Nothing</option>
+		</select>
+	</label>
+	<button class="btn red">Save settings</button>
+</form>
+
+<style>
+	form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+	label { display: flex; flex-direction: column; gap: 6px; }
+	label span { font-size: 7px; color: var(--g-muted); text-transform: uppercase; }
+	.btn { grid-column: 1 / -1; }
+</style>
