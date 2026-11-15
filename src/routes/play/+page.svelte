@@ -49,9 +49,11 @@
 	})
 	$effect(() => {
 		const me = game.trainer?.id
-		if (s.isDm || !me || battle.openId) return
+		if (s.isDm || !me) return
+		// a player watching someone else's battle is still taken into their own when it starts
+		if (battle.openId && (battle.view?.encounter.participants.includes(me) ?? true)) return
 		const mine = battle.live.find((e) => e.participants.includes(me))
-		if (mine) { void battle.open(mine.id); mobileView = "stage" }
+		if (mine && mine.id !== battle.openId) { void battle.open(mine.id); mobileView = "stage" }
 	})
 	// Load the board for whichever account + campaign is active.
 	$effect(() => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { game } from "../store.svelte"
+	import { battle } from "../battle.svelte"
 	import { spriteOf } from "../gameData"
 	import DmTools from "./DmTools.svelte"
 	import TrainerSheet from "./TrainerSheet.svelte"
@@ -13,6 +14,8 @@
 
 	let lead = $derived(game.party[0])
 	let leadSpecies = $derived(lead ? game.species(lead.speciesId) : undefined)
+	/** other players' live battles this player can watch */
+	let watchable = $derived(battle.live.filter((e) => !game.trainer || !e.participants.includes(game.trainer.id)))
 	let recent = $derived([...game.log].reverse().slice(0, 8))
 
 	// Trainer level progress, re-read whenever the trainer's data changes (levels, Pokédex, Pokémon levels).
@@ -74,6 +77,13 @@
 	<div class="panel explore">
 		<h2 class="panel-title">Encounter</h2>
 		<p class="hint waiting">Waiting for your DM… Wild Pokémon and trainer battles they start will appear here.</p>
+		{#if watchable.length}
+			<ul class="watch">
+				{#each watchable as w (w.id)}
+					<li><span><b>{w.title}</b>{#if w.round > 0} <small class="px">Round {w.round}</small>{/if}</span><button class="btn sky sm" onclick={() => battle.open(w.id)}>👁 Watch</button></li>
+				{/each}
+			</ul>
+		{/if}
 	</div>
 	{/if}
 
@@ -108,6 +118,9 @@
 	.sheetbtn { align-self: flex-start; margin-top: 4px; }
 	.lvmsg { margin: 4px 0 0; font-size: 13px; color: var(--g-gold); }
 
+	.watch { list-style: none; margin: 10px 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+	.watch li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 4px; }
+	.watch small { color: var(--g-gold); font-size: 8px; }
 	.explore .hint { margin: 10px 12px 0; color: var(--g-muted); font-size: 13px; }
 
 	.waiting { padding-bottom: 14px; }

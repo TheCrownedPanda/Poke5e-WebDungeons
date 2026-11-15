@@ -24,7 +24,14 @@ export type EncounterState = {
 	reveal: { hp?: boolean, level?: boolean, moves?: boolean, dc?: boolean }, prize_money: number, log: string[],
 	initiative: InitiativeEntry[], turn: number, round: number, active: Record<string, string[]>, send_out?: Record<string, number>,
 	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[], fled?: string[],
+	/** what each Pokémon has used since its turn began */
+	economy?: Record<string, Cost[]>,
 }
+/** what a move or action costs in the action economy */
+export type Cost = "action" | "bonus" | "reaction"
+export const COST_LABEL: Record<Cost, string> = { action: "Action", bonus: "Bonus action", reaction: "Reaction" }
+/** A move's cost from its casting time ("1 action", "1 bonus action", "1 reaction", "1 action, recharge"…). */
+export const costOf = (time: string | undefined): Cost => /bonus/i.test(time ?? "") ? "bonus" : /reaction/i.test(time ?? "") ? "reaction" : "action"
 export type BattleView = { encounter: EncounterState, npcName: string | null, npcAvatar?: string | null, enemies: EnemyView[], allies: AllyView[] }
 export type CatchDcs = Record<string, { dc: number, auto: number, override: boolean }>
 
@@ -135,6 +142,12 @@ class BattleState {
 		return {}
 	}
 	setInitiative(pokemonId: string, total: number | null) { return this.call("set_initiative", { _encounter: this.openId, _pokemon: pokemonId, _total: total }) }
+	/** Spend an action / bonus action / reaction; the server ends the turn when nothing usable is left. */
+	act(pokemonId: string, cost: Cost, hasBonus: boolean) {
+		return this.call("battle_act", { _encounter: this.openId, _pokemon: pokemonId, _cost: cost, _has_bonus: hasBonus }) as Promise<{ data?: { used: Cost[], turnEnded: boolean }, error?: string }>
+	}
+	/** A player ends their own Pokémon's turn early. */
+	endMyTurn() { return this.call("end_my_turn", { _encounter: this.openId }) }
 	nextTurn(step = 1) { return this.call("next_turn", { _encounter: this.openId, _step: step }) }
 	/** Send out a Pokémon: joins the battle if there is room, otherwise replaces `replace` (or the only one out). */
 	switchTo(trainerId: string, pokemonId: string, replace: string | null = null) { return this.call("switch_pokemon", { _encounter: this.openId, _trainer: trainerId, _pokemon: pokemonId, _replace: replace }) }

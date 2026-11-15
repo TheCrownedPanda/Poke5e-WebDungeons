@@ -498,7 +498,7 @@ describe("encounters (phase 6)", () => {
 		nature: "Calm", ability_id: "keen-eye", moves: [{ moveId: "tackle", ppUsed: 0 }], shiny: false, ...overrides,
 	})
 
-	test("DM creates a draft with wild Pokémon; players only see it once launched and only if taking part", async () => {
+	test("DM creates a draft with wild Pokémon; players only see it once launched (other players can then watch it)", async () => {
 		const { data: id, error } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { title: "Route 1", biome: "field", participants: [ashTrainer] }, _pokemon: [wild(), wild({ shiny: true })] })
 		expect(error).toBeNull()
 		const mons = (await dm.from("campaign_pokemon").select("trainer_id, location, encounter_id, shiny").eq("encounter_id", id)).data!
@@ -507,7 +507,8 @@ describe("encounters (phase 6)", () => {
 		expect((await ash.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(0) // draft: hidden
 		await dm.from("campaign_encounters").update({ status: "active" }).eq("id", id)
 		expect((await ash.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(1)
-		expect((await misty.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(0) // not a participant
+		expect((await misty.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(1) // not a participant: can spectate
+		expect((await outsider.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(0)
 		expect((await ash.from("campaign_pokemon").select("id").eq("encounter_id", id)).data).toHaveLength(0) // wild stats stay hidden
 	})
 
@@ -587,8 +588,17 @@ describe("battles (phase 7) and owner requests", () => {
 		expect(v.enemies[0].level).toBe(3)
 		expect(v.enemies[0].moves).toBeNull()
 		expect(v.allies[0].active[0].hp.current).toBe(20)
-		expect((await ash.rpc("encounter_view", { _encounter: enc })).error).not.toBeNull()
+		// other players in the campaign can watch (spectate) but not act; outsiders can't even watch
+		const watched = await ash.rpc("encounter_view", { _encounter: enc })
+		expect(watched.error).toBeNull()
+		expect(watched.data.enemies[0].hp.current).toBeUndefined()
+		expect((await ash.rpc("encounter_damage", { _encounter: enc, _target: wildIds[0], _amount: 1 })).error).not.toBeNull()
+		expect((await outsider.rpc("encounter_view", { _encounter: enc })).error).not.toBeNull()
+		expect((await ash.from("campaign_encounters").select("id").eq("id", enc)).data).toHaveLength(1)
+		// only the DM sees catch DCs, even if an old "reveal DC" flag is set
+		await dm.from("campaign_encounters").update({ reveal: { hp: false, level: true, moves: false, dc: true } }).eq("id", enc)
 		expect((await misty.rpc("encounter_catch_dcs", { _encounter: enc })).data).toEqual({})
+		await dm.from("campaign_encounters").update({ reveal: { hp: false, level: true, moves: false } }).eq("id", enc)
 	})
 
 	test("players report damage only against opponents and cannot heal them; fainting is recorded", async () => {
@@ -640,9 +650,9 @@ describe("battles (phase 7) and owner requests", () => {
 		expect(byId((await dm.rpc("encounter_view", { _encounter: enc })).data.enemies).fled).toBe(true)
 	})
 
-	test("participants have seen every Pokémon in the encounter", async () => {
+	test("a species met in battle only counts as seen once the battle ends (its type stays hidden until then)", async () => {
 		const dex = (await misty.from("campaign_trainers").select("pokedex").eq("id", mistyTrainer).single()).data!.pokedex
-		expect(dex.seen).toEqual(expect.arrayContaining(["pidgey", "spearow"]))
+		expect(dex.seen).not.toContain("spearow")
 	})
 
 	test("end of battle: confirmed awards apply XP and money; players cannot end it", async () => {
@@ -653,6 +663,49 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await service.from("campaign_trainers").select("money").eq("id", mistyTrainer).single()).data!.money).toBe(before + 300)
 		expect((await service.from("campaign_pokemon").select("exp").eq("id", mistyMon).single()).data!.exp).toBe(exp0 + 360)
 		expect((await dm.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: 1 })).error?.message).toMatch(/over/)
+		expect((await misty.from("campaign_trainers").select("pokedex").eq("id", mistyTrainer).single()).data!.pokedex.seen).toEqual(expect.arrayContaining(["pidgey", "spearow"]))
+	})
+
+	test("action economy: action, bonus action and reaction once per turn; the turn ends by itself when nothing is left", async () => {
+		const id = (await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "wild", title: "Economy", participants: [mistyTrainer], status: "active" }, _pokemon: [wild()] })).data
+		const foe = (await dm.from("campaign_pokemon").select("id").eq("encounter_id", id).single()).data!.id
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).eq("id", mistyMon)
+		await dm.rpc("start_battle", { _encounter: id })
+		await misty.rpc("switch_pokemon", { _encounter: id, _trainer: mistyTrainer, _pokemon: mistyMon })
+		await misty.rpc("set_initiative", { _encounter: id, _pokemon: mistyMon, _total: 20 })
+		await dm.rpc("set_initiative", { _encounter: id, _pokemon: foe, _total: 5 })
+		const read = async () => (await dm.from("campaign_encounters").select("turn, round, economy").eq("id", id).single()).data!
+		expect((await read()).turn).toBe(0) // Misty first
+		// players can't spend for Pokémon that aren't theirs; spectators can't act
+		expect((await misty.rpc("battle_act", { _encounter: id, _pokemon: foe, _cost: "action" })).error).not.toBeNull()
+		expect((await ash.rpc("battle_act", { _encounter: id, _pokemon: mistyMon, _cost: "action" })).error).not.toBeNull()
+		// a reaction doesn't end the turn; the action does when no bonus action is usable
+		expect((await misty.rpc("battle_act", { _encounter: id, _pokemon: mistyMon, _cost: "reaction" })).data).toMatchObject({ turnEnded: false })
+		expect((await misty.rpc("battle_act", { _encounter: id, _pokemon: mistyMon, _cost: "reaction" })).error?.message).toMatch(/No reaction left/)
+		expect((await misty.rpc("battle_act", { _encounter: id, _pokemon: mistyMon, _cost: "action", _has_bonus: true })).data).toMatchObject({ turnEnded: false })
+		expect((await misty.rpc("battle_act", { _encounter: id, _pokemon: mistyMon, _cost: "bonus" })).data).toMatchObject({ turnEnded: true })
+		let e = await read()
+		expect(e.turn).toBe(1)
+		// the foe acts (DM); its action ends its turn → new round, Misty's Pokémon gets everything back
+		expect((await misty.rpc("end_my_turn", { _encounter: id })).error).not.toBeNull() // not Misty's turn
+		expect((await dm.rpc("battle_act", { _encounter: id, _pokemon: foe, _cost: "action" })).data).toMatchObject({ turnEnded: true })
+		e = await read()
+		expect(e).toMatchObject({ turn: 0, round: 2 })
+		expect(e.economy[mistyMon]).toBeUndefined()
+		// a player can end their own turn early
+		expect((await misty.rpc("end_my_turn", { _encounter: id })).error).toBeNull()
+		expect((await read()).turn).toBe(1)
+		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
+	})
+
+	test("players set the quantities in their own bag; not anyone else's", async () => {
+		expect((await misty.rpc("set_item_quantity", { _trainer: mistyTrainer, _item: "potion", _quantity: 4 })).error).toBeNull()
+		expect((await misty.from("campaign_inventory").select("quantity").eq("trainer_id", mistyTrainer).eq("item_id", "potion").single()).data!.quantity).toBe(4)
+		expect((await misty.rpc("set_item_quantity", { _trainer: mistyTrainer, _item: "potion", _quantity: 1 })).error).toBeNull()
+		expect((await misty.rpc("set_item_quantity", { _trainer: ashTrainer, _item: "potion", _quantity: 9 })).error).not.toBeNull()
+		expect((await misty.rpc("set_item_quantity", { _trainer: mistyTrainer, _item: "potion", _quantity: -1 })).error).not.toBeNull()
+		expect((await misty.rpc("set_item_quantity", { _trainer: mistyTrainer, _item: "potion", _quantity: 0 })).error).toBeNull()
+		expect((await misty.from("campaign_inventory").select("item_id").eq("trainer_id", mistyTrainer).eq("item_id", "potion")).data).toHaveLength(0)
 	})
 
 	test("send-out count: the DM chooses how many Pokémon a trainer has out at once", async () => {
@@ -835,10 +888,12 @@ describe("Foundry import (trimmed copy of the real export)", () => {
 	})
 })
 
-test("an encounter created already live registers its Pokémon as seen for the participants", async () => {
+test("an encounter's Pokémon are registered as seen for the participants when it ends, not before", async () => {
 	const npc = (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, name: "Leader Test" }).select("id").single()).data!.id
-	await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", status: "active", title: "Live now", npc_trainer_id: npc, participants: [ashTrainer] },
+	const { data: liveId } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", status: "active", title: "Live now", npc_trainer_id: npc, participants: [ashTrainer] },
 		_pokemon: [{ trainer_id: npc, species_id: "golduck", level: 8, hp_max: 40, attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, nature: "Hardy", ability_id: "damp", moves: [] }] })
+	expect((await ash.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.seen).not.toContain("golduck")
+	await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", liveId)
 	expect((await ash.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.seen).toContain("golduck")
 })
 

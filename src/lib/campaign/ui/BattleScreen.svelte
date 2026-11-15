@@ -2,8 +2,8 @@
 	// Pokémon-games-style battle screen, live for every participant. Players roll at the table and type totals;
 	// the app shows modifiers and hints but never does the player's maths. The DM gets the controls.
 	import { defensiveMultipliers } from "@auroratide/pokemon-types"
-	import { battle, hasHp, initiativeMod, initiativeOrder, type EnemyView } from "../battle.svelte"
-	import type { OwnedPokemon } from "../types"
+	import { battle, costOf, COST_LABEL, hasHp, initiativeMod, initiativeOrder, type Cost, type EnemyView } from "../battle.svelte"
+	import type { KnownMove, OwnedPokemon } from "../types"
 	import { game } from "../store.svelte"
 	import { popup } from "../popup.svelte"
 	import { spriteOf } from "../gameData"
@@ -30,7 +30,9 @@
 	let v = $derived(battle.view)
 	let e = $derived(v?.encounter)
 	let isDm = $derived(game.isDm)
-	let myTrainer = $derived(isDm ? null : game.trainer)
+	/** a player watching someone else's battle (read-only) */
+	let spectating = $derived(!isDm && !!game.trainer && !!e && !e.participants.includes(game.trainer.id))
+	let myTrainer = $derived(isDm || spectating ? null : game.trainer)
 	/** the player's Pokémon out right now (the DM decides how many each trainer sends out) */
 	let myActiveIds = $derived(myTrainer && e ? e.active[myTrainer.id] ?? [] : [])
 	let mySendOut = $derived(v?.allies.find((a) => a.trainerId === myTrainer?.id)?.sendOut ?? 1)
@@ -47,8 +49,21 @@
 	let myOut = $derived(myActiveIds.flatMap((id) => myTrainer?.pokemon[id] ? [myTrainer.pokemon[id]] : []))
 	/** an NPC trainer's Pokémon still in its Poké Ball (players don't see these; the DM sees them dimmed) */
 	const alive = (x: EnemyView) => hasHp(x.hp) ? x.hp.current > 0 : !x.hp.fainted
-	/** Pokémon armour class (from its species) */
-	const acOf = (speciesId: string) => game.species(speciesId)?.ac
+	/** Pokémon armour class (from its species): the DM only */
+	const acOf = (speciesId: string) => isDm ? game.species(speciesId)?.ac : undefined
+	/** a player knows a species' type once it is registered seen or caught (not during the first encounter with it) */
+	const knowsType = (speciesId: string) => isDm || !!game.trainer?.pokedex.seen.includes(speciesId) || !!game.trainer?.pokedex.caught.includes(speciesId)
+
+	// ---- action economy: each Pokémon has an action, a bonus action and a reaction per turn
+	const usedOf = (id: string | undefined): Cost[] => (id && e?.economy?.[id]) || []
+	const moveCost = (moveId: string): Cost => costOf(game.data?.moves.get(moveId)?.time)
+	/** can it still use a bonus-action move after spending `cost`? (decides whether its turn ends by itself) */
+	const bonusLeftAfter = (id: string, moves: KnownMove[], cost: Cost) => {
+		if (cost === "bonus" || usedOf(id).includes("bonus")) return false
+		return moves.some((km) => { const mv = game.data?.moves.get(km.moveId); return !!mv && moveCost(km.moveId) === "bonus" && km.ppUsed < mv.pp })
+	}
+	/** spend before acting; false (with the error shown) if it has none of that left */
+	const spend = async (id: string, moves: KnownMove[], cost: Cost) => run(battle.act(id, cost, bonusLeftAfter(id, moves, cost)))
 	const inReserve = (x: EnemyView) => !!e?.npc_trainer_id && x.trainerId === e.npc_trainer_id && !(e.active[e.npc_trainer_id] ?? []).includes(x.id)
 	let enemies = $derived((v?.enemies ?? []).filter((x) => !x.caught && !x.fled && !inReserve(x)))
 	/** on the field: knocked-out, caught and fled Pokémon leave it (for everyone); the DM also sees the NPC's reserve */
@@ -113,6 +128,7 @@
 	}
 	/** Poke5e: vulnerable ×2, resistant ×½, immune, no double weakness (5e rules). The player applies it. */
 	const effectiveness = (moveType: string, foe: { speciesId: string } | undefined) => {
+		if (foe && !knowsType(foe.speciesId)) return { label: "Type unknown: first time meeting this Pokémon", tone: "unknown" }
 		const types = foe ? game.species(foe.speciesId)?.type ?? [] : []
 		if (!types.length) return null
 		const m = defensiveMultipliers(types as Parameters<typeof defensiveMultipliers>[0])[moveType as keyof ReturnType<typeof defensiveMultipliers>]
@@ -134,6 +150,7 @@
 	}
 	const useMove = async () => {
 		if (!me || !pendingMove || !target || amount == null) return
+		if (!await spend(me.id, me.moves, moveCost(pendingMove))) return
 		const mv = game.data?.moves.get(pendingMove)
 		const known = me.moves.find((m) => m.moveId === pendingMove)
 		if (mv && known && known.ppUsed < mv.pp) game.updatePokemon({ ...me, moves: me.moves.map((m) => m.moveId === pendingMove ? { ...m, ppUsed: m.ppUsed + 1 } : m) })
@@ -148,6 +165,7 @@
 	}
 	const submitCapture = async () => {
 		if (!capture || capture.roll == null || !game.trainer) return
+		if (me && !await spend(me.id, me.moves, "action")) { capture = null; return }
 		const c = capture
 		capture = { ...c, stage: "shake" }
 		const r = await battle.capture(game.trainer.id, c.target, c.ball, c.roll!)
@@ -173,6 +191,7 @@
 	}
 	const dmUseMove = async () => {
 		if (!acting || !pendingMove || !allyTarget || amount == null) return
+		if (!await spend(acting.id, acting.moves ?? [], moveCost(pendingMove))) return
 		const mv = game.data?.moves.get(pendingMove)
 		await battle.spendPpFor(acting.id, pendingMove)
 		if (await run(battle.damage(allyTarget.id, Math.max(0, amount), `${nameOf(acting)} used ${mv?.name ?? pendingMove}!`))) {
@@ -181,6 +200,7 @@
 	}
 	const dmUseItem = async () => {
 		if (!dmItem) return
+		if (acting && !await spend(acting.id, acting.moves ?? [], "action")) return
 		const it = game.data?.items.get(dmItem.itemId)
 		const fx = itemEffect(it)
 		const t = npcParty.find((x) => x.id === dmItem!.target)
@@ -200,6 +220,21 @@
 		if (await run(battle.damage(id, heal ? -n : n))) hpInput[id] = null
 	}
 </script>
+
+{#snippet pips(id: string)}
+	<p class="pips" aria-label="Actions left this turn">
+		{#each ["action", "bonus", "reaction"] as const as c (c)}
+			<span class="pip {c}" class:spent={usedOf(id).includes(c)}>{COST_LABEL[c]}</span>
+		{/each}
+	</p>
+{/snippet}
+
+{#snippet moveText(mv: { time: string, range: string, duration: string, description: string[] })}
+	<div class="mvtext">
+		<p class="px mvfacts">{mv.time} · {mv.range} · {mv.duration}</p>
+		{#each mv.description as para, i (i)}<p>{para}</p>{/each}
+	</div>
+{/snippet}
 
 {#if v && e}
 <section class="battle" aria-label="Battle">
@@ -241,7 +276,7 @@
 					{/each}
 				</span>
 				<span class="reveal px">Show players:
-					{#each [["hp", "HP"], ["level", "Level"], ["moves", "Moves"], ["dc", "Catch DC"]] as const as [k, label] (k)}
+					{#each [["hp", "HP"], ["level", "Level"], ["moves", "Moves"]] as const as [k, label] (k)}
 						<label><input type="checkbox" checked={e.reveal[k] ?? (k === "hp" || k === "level")} onchange={(ev) => battle.reveal({ [k]: ev.currentTarget.checked })} /> {label}</label>
 					{/each}
 				</span>
@@ -314,7 +349,10 @@
 			{#if error}<p class="err">{error}</p>{/if}
 			{#if e.status !== "active"}
 				<p class="muted">The battle is over.</p>
-				{#if !isDm}<button class="btn sky" onclick={() => battle.open(null)}>Continue</button>{/if}
+				{#if !isDm}<button class="btn sky" onclick={() => battle.open(null)}>{spectating ? "Stop watching" : "Continue"}</button>{/if}
+			{:else if spectating}
+				<p class="muted">👁 You're watching this battle.</p>
+				<button class="btn ghost" onclick={() => battle.open(null)}>Stop watching</button>
 			{:else if isDm && !started}
 				{#if npcId}
 					<p><b>Which Pokémon does {v.npcName ?? "the trainer"} send out?</b></p>
@@ -350,6 +388,7 @@
 								{/each}
 							</div>
 							<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
+							{@render moveText(mv)}
 							{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
 							<label>Damage dealt to {allyTarget ? nameOf(allyTarget) : "?"}{#if allyTarget && acOf(allyTarget.speciesId)} (AC {acOf(allyTarget.speciesId)}){/if} (0 for a miss)
 								<!-- svelte-ignore a11y_autofocus -->
@@ -384,6 +423,7 @@
 							</div>
 						{/if}
 						<p class="acting">What will <b>{nameOf(acting)}</b> do?</p>
+						{@render pips(acting.id)}
 					{:else}
 						<p class="muted">No opposing Pokémon can act{npcId ? " until the trainer sends one out" : ""}.</p>
 					{/if}
@@ -399,10 +439,11 @@
 							{@const mv = game.data?.moves.get(km.moveId)}
 							{#if mv}
 								{@const s = moveSummary(mv, actingMon)}
-								<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+								{@const c = moveCost(mv.id)}
+								<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0 || usedOf(acting.id).includes(c)} onclick={() => pendingMove = mv.id}>
 									<span class="mv">{mv.name}</span>
 									<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
-									<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
+									<span class="pp px">PP {s.ppLeft}/{mv.pp} · <span class="cost {c}">{COST_LABEL[c]}</span></span>
 								</button><button class="mvinfo" onclick={() => popup.open({ kind: "move", id: mv.id })} aria-label="{mv.name} details" title="Move details">?</button></span>
 							{/if}
 						{/each}
@@ -487,6 +528,7 @@
 					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); useMove() }}>
 						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}{#if target && acOf(target.speciesId)} <small>(AC {acOf(target.speciesId)})</small>{/if} <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 						<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
+						{@render moveText(mv)}
 						{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
 						<label>Damage dealt (do the maths at the table; 0 for a miss)
 							<!-- svelte-ignore a11y_autofocus -->
@@ -510,7 +552,7 @@
 						</form>
 					{:else if capture.stage === "shake"}<p><b>…</b></p>
 					{:else if capture.stage === "caught"}<p class="win"><b>Gotcha!</b> {capture.placed === "party" ? "It joined your party." : `It was sent to ${capture.placed}.`}</p><button class="btn sky" onclick={() => { capture = null; menu = "main" }}>Continue</button>
-					{:else}<p><b>Oh no! It broke free!</b> {capture.dc ? `(needed ${capture.dc})` : ""}</p><button class="btn sky" onclick={() => { capture = null; menu = "main" }}>Continue</button>{/if}
+					{:else}<p><b>Oh no! It broke free!</b></p><button class="btn sky" onclick={() => { capture = null; menu = "main" }}>Continue</button>{/if}
 				</div>
 			{:else if menu === "main"}
 				{#if currentEntry && currentEntry.trainerId === myTrainer?.id}<p class="yourturn px">Your turn!</p>{/if}
@@ -520,22 +562,27 @@
 					</div>
 				{/if}
 				{#if me && myOut.length > 1}<p class="acting">What will <b>{game.pokemonName(me)}</b> do?</p>{/if}
+				{#if me}{@render pips(me.id)}{/if}
 				<div class="grid2">
 					<button class="btn red" disabled={!me || me.hp.current === 0} onclick={() => menu = "fight"}>Fight</button>
 					<button class="btn gold" onclick={() => menu = "bag"}>Bag</button>
 					<button class="btn mint" onclick={() => menu = "pokemon"}>Pokémon</button>
 					<button class="btn sky" disabled={busy} onclick={runAway}>Run</button>
 				</div>
+				{#if currentEntry && currentEntry.trainerId === myTrainer?.id}
+					<button class="btn ghost endturn" disabled={busy} onclick={() => run(battle.endMyTurn())}>End turn ▶</button>
+				{/if}
 			{:else if menu === "fight" && me}
 				<div class="grid2">
 					{#each me.moves as km (km.moveId)}
 						{@const mv = game.data?.moves.get(km.moveId)}
 						{#if mv}
 							{@const s = moveSummary(mv, me)}
-							<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+							{@const c = moveCost(mv.id)}
+							<span class="mvwrap"><button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0 || usedOf(me.id).includes(c)} onclick={() => pendingMove = mv.id}>
 								<span class="mv">{mv.name}</span>
 								<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
-								<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
+								<span class="pp px">PP {s.ppLeft}/{mv.pp} · <span class="cost {c}">{COST_LABEL[c]}</span></span>
 							</button><button class="mvinfo" onclick={() => popup.open({ kind: "move", id: mv.id })} aria-label="{mv.name} details" title="Move details">?</button></span>
 						{/if}
 					{/each}
@@ -664,6 +711,19 @@
 	.meta { font-family: var(--g-ui); font-size: 12px; }
 	.pp { font-size: 7px; color: var(--g-gold); }
 	.mvwrap { position: relative; display: flex; }
+	.cost { color: #fff; }
+	.cost.bonus { color: var(--g-sky, #7cc4ff); }
+	.cost.reaction { color: var(--g-mint, #7fe0b0); }
+	.pips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0; }
+	.pip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 2px solid var(--g-edge); background: var(--g-panel-2); color: var(--g-text); }
+	.pip::before { content: "● "; color: var(--g-gold); }
+	.pip.spent { opacity: 0.45; text-decoration: line-through; }
+	.pip.spent::before { content: "○ "; color: var(--g-muted); }
+	.endturn { width: 100%; margin-top: 6px; }
+	.mvtext { max-height: 160px; overflow-y: auto; padding: 6px 8px; background: rgb(0 0 0 / 0.25); border-radius: 4px; font-size: 13px; line-height: 1.4; }
+	.mvtext p { margin: 0 0 6px; }
+	.mvfacts { font-size: 8px; color: var(--g-gold); }
+	.eff.unknown { color: var(--g-muted); }
 	.mvwrap .move { flex: 1; padding-right: 30px; }
 	.mvwrap .mvinfo { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--g-line); background: rgb(0 0 0 / 0.45); color: #fff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
 	.linkish { background: none; border: 0; padding: 0; color: var(--g-sky, #7cc4ff); text-decoration: underline; cursor: pointer; font: inherit; font-size: 0.85em; }
