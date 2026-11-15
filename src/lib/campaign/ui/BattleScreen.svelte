@@ -3,6 +3,7 @@
 	// the app shows modifiers and hints but never does the player's maths. The DM gets the controls.
 	import { defensiveMultipliers } from "@auroratide/pokemon-types"
 	import { battle, hasHp, initiativeMod, initiativeOrder, type EnemyView } from "../battle.svelte"
+	import type { OwnedPokemon } from "../types"
 	import { game } from "../store.svelte"
 	import { popup } from "../popup.svelte"
 	import { spriteOf } from "../gameData"
@@ -12,7 +13,7 @@
 	import { typeColor } from "./types"
 	import BattleAwards from "./BattleAwards.svelte"
 
-	type Menu = "main" | "fight" | "bag" | "pokemon"
+	type Menu = "main" | "fight" | "bag" | "pokemon" | "run"
 	let menu = $state<Menu>("main")
 	let targetId = $state<string | null>(null)
 	let pendingMove = $state<string | null>(null)
@@ -34,13 +35,40 @@
 	let me = $derived(myActiveId && myTrainer ? myTrainer.pokemon[myActiveId] : undefined)
 	let order = $derived(e ? initiativeOrder(e.initiative) : [])
 	let currentEntry = $derived(order[e?.turn ?? 0])
-	let enemies = $derived((v?.enemies ?? []).filter((x) => !x.caught))
+	let enemies = $derived((v?.enemies ?? []).filter((x) => !x.caught && !x.fled))
 	let target = $derived(enemies.find((x) => x.id === targetId) ?? enemies.find((x) => !hasHp(x.hp) ? !x.hp.fainted : x.hp.current > 0) ?? enemies[0])
 	let balls = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).isBall))
 	let medicine = $derived((game.trainer?.inventory ?? []).filter((i) => itemEffect(game.data?.items.get(i.itemId)).targetsPokemon))
 	/** my Pokémon still waiting on an initiative total */
 	let needInit = $derived(!isDm && e && e.round > 0 ? e.initiative.filter((x) => x.side === "player" && x.trainerId === myTrainer?.id && x.total == null) : [])
 	let log = $derived((e?.log ?? []).slice(-4))
+	let started = $derived(!!e && e.round > 0)
+	let healthyParty = $derived(game.party.filter((p) => p.hp.current > 0))
+	/** players choose who to throw out: at the start, and when their Pokémon faints */
+	let chooseLead = $derived(!isDm && started && e?.status === "active" && !!myTrainer && !myActiveId && healthyParty.length > 0)
+	let mustSwitch = $derived(!isDm && started && e?.status === "active" && !!me && me.hp.current === 0 && healthyParty.length > 0)
+
+	// ---- the DM plays the opposing side with the same menu
+	let actingId = $state<string | null>(null)
+	let allyTargetId = $state<string | null>(null)
+	let dmItem = $state<{ itemId: string, target: string, heal: number | null } | null>(null)
+	let npcId = $derived(e?.npc_trainer_id ?? null)
+	let npcActiveId = $derived(npcId && e ? e.active[npcId] : undefined)
+	let npcParty = $derived((v?.enemies ?? []).filter((x) => npcId && x.trainerId === npcId))
+	const alive = (x: EnemyView) => hasHp(x.hp) ? x.hp.current > 0 : !x.hp.fainted
+	/** opposing Pokémon the DM can act with: the NPC's Pokémon out, or every wild Pokémon still in the fight */
+	let actors = $derived(npcId ? enemies.filter((x) => x.id === npcActiveId) : enemies.filter(alive))
+	let currentEnemy = $derived(currentEntry?.side === "enemy" ? actors.find((x) => x.id === currentEntry.pokemonId) : undefined)
+	let acting = $derived(actors.find((x) => x.id === actingId) ?? currentEnemy ?? actors[0])
+	let actingMon = $derived(acting ? {
+		attributes: acting.attributes ?? { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, level: acting.level ?? 1, moves: acting.moves ?? [],
+	} as unknown as OwnedPokemon : undefined)
+	let allyTargets = $derived((v?.allies ?? []).flatMap((a) => a.active ? [{ ...a.active, trainerName: a.trainerName }] : []))
+	let allyTarget = $derived(allyTargets.find((a) => a.id === allyTargetId) ?? allyTargets.find((a) => a.hp.current > 0) ?? allyTargets[0])
+	let waitingOn = $derived((v?.allies ?? []).filter((a) => !a.active).map((a) => a.trainerName))
+	let npcMedicine = $derived(battle.npcBag.filter((i) => itemEffect(game.data?.items.get(i.itemId)).targetsPokemon))
+	// a new turn hands control to whoever's turn it is
+	$effect(() => { void e?.turn; void e?.round; actingId = null })
 
 	const nameOf = (p: { nickname: string | null, speciesId: string }) => p.nickname || game.species(p.speciesId)?.name || p.speciesId
 	const entryName = (en: { pokemonId: string, side: string }) => {
@@ -57,8 +85,8 @@
 		return p ? spriteOf(game.species(p.speciesId), p.shiny) : "/missingno.png"
 	}
 	/** Poke5e: vulnerable ×2, resistant ×½, immune, no double weakness (5e rules). The player applies it. */
-	const effectiveness = (moveType: string, enemy: EnemyView | undefined) => {
-		const types = enemy ? game.species(enemy.speciesId)?.type ?? [] : []
+	const effectiveness = (moveType: string, foe: { speciesId: string } | undefined) => {
+		const types = foe ? game.species(foe.speciesId)?.type ?? [] : []
 		if (!types.length) return null
 		const m = defensiveMultipliers(types as Parameters<typeof defensiveMultipliers>[0])[moveType as keyof ReturnType<typeof defensiveMultipliers>]
 		if (m === 0) return { label: "Immune: no damage", tone: "immune" }
@@ -107,6 +135,29 @@
 		if (!myTrainer) return
 		if (await run(battle.switchTo(myTrainer.id, id))) menu = "main"
 	}
+	const dmUseMove = async () => {
+		if (!acting || !pendingMove || !allyTarget || amount == null) return
+		const mv = game.data?.moves.get(pendingMove)
+		await battle.spendPpFor(acting.id, pendingMove)
+		if (await run(battle.damage(allyTarget.id, Math.max(0, amount), `${nameOf(acting)} used ${mv?.name ?? pendingMove}!`))) {
+			pendingMove = null; amount = null; menu = "main"
+		}
+	}
+	const dmUseItem = async () => {
+		if (!dmItem) return
+		const it = game.data?.items.get(dmItem.itemId)
+		const fx = itemEffect(it)
+		const t = npcParty.find((x) => x.id === dmItem!.target)
+		const amt = fx.healFixed === "full" ? (t && hasHp(t.hp) ? t.hp.max : 999) : fx.healFixed ?? (fx.healDice ? dmItem.heal ?? 0 : 0)
+		if (await run(battle.npcUseItem(dmItem.itemId, dmItem.target, amt, fx.cures === "all" ? ["*"] : fx.cures, fx.revive))) { dmItem = null; menu = "main" }
+	}
+	const runAway = async () => {
+		if (isDm) {
+			if (acting && !npcId && await run(battle.runAway({ pokemonId: acting.id }))) menu = "main"
+		} else if (myTrainer && await run(battle.runAway({ trainerId: myTrainer.id }))) {
+			game.notify(e?.kind === "trainer" ? "There's no running from a trainer battle!" : "Your DM decides whether you get away.")
+		}
+	}
 	const dmHp = async (id: string, heal: boolean) => {
 		const n = hpInput[id]
 		if (!n) return
@@ -140,9 +191,7 @@
 		{/if}
 		{#if isDm && e.status === "active"}
 			<div class="dmrow">
-				{#if !e.initiative.length}
-					<button class="btn red sm" onclick={() => run(battle.start())}>Start battle · roll initiative</button>
-				{:else}
+				{#if started}
 					<button class="btn ghost sm" onclick={() => battle.nextTurn(-1)}>◀ Prev</button>
 					<button class="btn gold sm" onclick={() => battle.nextTurn(1)}>Next turn ▶</button>
 				{/if}
@@ -160,12 +209,12 @@
 		<div class="enemies">
 			{#if v.npcName}<p class="npc px">{#if v.npcAvatar}<img class="npcimg" src="/assets/trainers/{v.npcAvatar}.png" alt="" width="96" height="96" />{/if}{v.npcName}</p>{/if}
 			{#each v.enemies as x (x.id)}
-				<button class="foe" class:selected={target?.id === x.id} class:gone={x.caught || (hasHp(x.hp) ? x.hp.current === 0 : x.hp.fainted)} onclick={() => targetId = x.id} aria-label="Target {nameOf(x)}">
+				<button class="foe" class:selected={target?.id === x.id} class:gone={x.caught || x.fled || (hasHp(x.hp) ? x.hp.current === 0 : x.hp.fainted)} class:acting={isDm && acting?.id === x.id} onclick={() => isDm ? (actingId = x.id) : (targetId = x.id)} aria-label="Target {nameOf(x)}">
 					<span class="hud">
 						<span class="row"><b>{nameOf(x)}{x.shiny ? " ✨" : ""}</b><span class="px lv">{x.level != null ? `Lv${x.level}` : "Lv?"}</span></span>
 						{#if hasHp(x.hp)}<HpBar current={x.hp.current} max={x.hp.max} showNumbers={isDm} />{:else}<HpBar current={x.hp.fainted ? 0 : 1} max={1} hidden={!x.hp.fainted} showNumbers={false} />{/if}
 						{#if x.status.length}<span class="status px">{x.status.join(" ")}</span>{/if}
-						{#if x.caught}<span class="px caught">Caught!</span>{/if}
+						{#if x.caught}<span class="px caught">Caught!</span>{/if}{#if x.fled}<span class="px caught">Fled</span>{/if}{#if npcId && x.trainerId === npcId && x.id !== npcActiveId && !x.caught}<span class="px who">In reserve</span>{/if}
 						{#if battle.dcs[x.id] && !x.trainerId && !x.caught}<span class="px dc">Catch DC {battle.dcs[x.id].dc}</span>{/if}
 					</span>
 					<span class="mon" class:absorbed={capture && capture.target === x.id && capture.stage !== "broke"}>
@@ -221,10 +270,142 @@
 			{#if e.status !== "active"}
 				<p class="muted">The battle is over.</p>
 				{#if !isDm}<button class="btn sky" onclick={() => battle.open(null)}>Continue</button>{/if}
+			{:else if isDm && !started}
+				{#if npcId}
+					<p><b>Which Pokémon does {v.npcName ?? "the trainer"} send out first?</b></p>
+					<div class="grid2">
+						{#each npcParty.filter(alive) as x (x.id)}
+							<button class="btn choose" disabled={busy} onclick={() => run(battle.start(x.id))}>
+								<img class="sprite" src={spriteOf(game.species(x.speciesId), x.shiny)} alt="" width="40" height="40" />{nameOf(x)} <small>Lv{x.level}</small>
+							</button>
+						{/each}
+					</div>
+				{:else}
+					<button class="btn red" disabled={busy} onclick={() => run(battle.start())}>Start battle</button>
+				{/if}
+				<p class="muted">Each player then chooses which Pokémon to throw out.</p>
 			{:else if isDm}
-				<p class="muted">Players act from their screens. Use the controls above for opponents, HP, DCs and turns.</p>
-			{:else if !e.initiative.length}
+				{#if waitingOn.length}<p class="muted">Waiting for {waitingOn.join(", ")} to choose a Pokémon…</p>{/if}
+				{#if pendingMove && acting && actingMon}
+					{@const mv = game.data?.moves.get(pendingMove)}
+					{#if mv}
+						{@const s = moveSummary(mv, actingMon)}
+						{@const eff = effectiveness(mv.type, allyTarget)}
+						<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); dmUseMove() }}>
+							<p><b>{nameOf(acting)}: {mv.name}</b></p>
+							<div class="chips">
+								{#each allyTargets as a (a.id)}
+									<button type="button" class="chip-btn" class:on={allyTarget?.id === a.id} onclick={() => allyTargetId = a.id}>{nameOf(a)} <small>({a.trainerName})</small></button>
+								{/each}
+							</div>
+							<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
+							{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
+							<label>Damage dealt to {allyTarget ? nameOf(allyTarget) : "?"} (0 for a miss)
+								<!-- svelte-ignore a11y_autofocus -->
+								<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
+							</label>
+							<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || amount == null || !allyTarget}>OK</button></div>
+						</form>
+					{/if}
+				{:else if dmItem}
+					{@const it = game.data?.items.get(dmItem.itemId)}
+					{@const fx = itemEffect(it)}
+					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); dmUseItem() }}>
+						<p><b>{v.npcName} used {it?.name}!</b></p>
+						<label>On
+							<select bind:value={dmItem.target}>
+								{#each npcParty as x (x.id)}<option value={x.id}>{nameOf(x)}{hasHp(x.hp) ? ` (${x.hp.current}/${x.hp.max})` : ""}</option>{/each}
+							</select>
+						</label>
+						{#if fx.healDice && fx.healFixed == null}
+							<label>HP restored (roll {fx.healDice} at the table)
+								<input type="number" min="0" inputmode="numeric" bind:value={dmItem.heal} required />
+							</label>
+						{/if}
+						<div class="pair"><button type="button" class="btn ghost" onclick={() => dmItem = null}>Back</button><button class="btn mint" disabled={busy}>Use</button></div>
+					</form>
+				{:else if menu === "main"}
+					{#if acting}
+						{#if currentEnemy}<p class="yourturn px">Opponent's turn!</p>{/if}
+						<p class="acting">What will <b>{nameOf(acting)}</b> do?</p>
+					{:else}
+						<p class="muted">No opposing Pokémon can act{npcId ? " until the trainer sends one out" : ""}.</p>
+					{/if}
+					<div class="grid2">
+						<button class="btn red" disabled={!acting || !alive(acting)} onclick={() => menu = "fight"}>Fight</button>
+						<button class="btn gold" onclick={() => menu = "bag"}>Bag</button>
+						<button class="btn mint" onclick={() => menu = "pokemon"}>Pokémon</button>
+						<button class="btn sky" onclick={() => menu = "run"}>Run</button>
+					</div>
+				{:else if menu === "fight" && acting && actingMon}
+					<div class="grid2">
+						{#each acting.moves ?? [] as km (km.moveId)}
+							{@const mv = game.data?.moves.get(km.moveId)}
+							{#if mv}
+								{@const s = moveSummary(mv, actingMon)}
+								<button class="btn move" style:--type={typeColor(mv.type)} disabled={s.ppLeft <= 0} onclick={() => pendingMove = mv.id}>
+									<span class="mv">{mv.name}</span>
+									<span class="meta">{#if s.toHit != null}+{s.toHit}{:else if s.saveDc != null}DC{s.saveDc}{/if}{#if s.damage} · {s.damage}{/if}</span>
+									<span class="pp px">PP {s.ppLeft}/{mv.pp}</span>
+								</button>
+							{/if}
+						{/each}
+						{#if !(acting.moves ?? []).length}<p class="muted">{nameOf(acting)} knows no moves.</p>{/if}
+					</div>
+					<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+				{:else if menu === "bag"}
+					{#if npcId}
+						<div class="grid2">
+							{#each npcMedicine as m (m.itemId)}
+								<button class="btn ghost" disabled={!npcParty.length} onclick={() => dmItem = { itemId: m.itemId, target: npcActiveId ?? npcParty[0].id, heal: null }}>{game.data?.items.get(m.itemId)?.name} ×{m.quantity}</button>
+							{/each}
+							{#if !npcMedicine.length}<p class="muted">{v.npcName}'s bag has nothing usable. (Give them items from the DM console.)</p>{/if}
+						</div>
+					{:else}
+						<p class="muted">Wild Pokémon don't carry a bag.</p>
+					{/if}
+					<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+				{:else if menu === "pokemon"}
+					<div class="grid2">
+						{#if npcId}
+							{#each npcParty as x (x.id)}
+								<button class="btn choose" disabled={busy || !alive(x) || x.id === npcActiveId} onclick={async () => { if (await run(battle.switchTo(npcId!, x.id))) menu = "main" }}>
+									<img class="sprite" src={spriteOf(game.species(x.speciesId), x.shiny)} alt="" width="40" height="40" />{nameOf(x)} {#if hasHp(x.hp)}<small>{x.hp.current}/{x.hp.max}</small>{/if}
+								</button>
+							{/each}
+						{:else}
+							{#each actors as x (x.id)}
+								<button class="btn choose" class:on={acting?.id === x.id} onclick={() => { actingId = x.id; menu = "main" }}>
+									<img class="sprite" src={spriteOf(game.species(x.speciesId), x.shiny)} alt="" width="40" height="40" />{nameOf(x)} {#if hasHp(x.hp)}<small>{x.hp.current}/{x.hp.max}</small>{/if}
+								</button>
+							{/each}
+						{/if}
+					</div>
+					{#if !npcId}<p class="muted">Pick which wild Pokémon acts.</p>{/if}
+					<button class="back" onclick={() => menu = "main"}>◀ Back</button>
+				{:else if menu === "run"}
+					{#if npcId}
+						<p>Trainers don't run from battles. End the battle instead?</p>
+						<div class="pair"><button class="btn ghost" onclick={() => menu = "main"}>Back</button><button class="btn mint" onclick={() => { menu = "main"; awardsOpen = true }}>End battle…</button></div>
+					{:else if acting}
+						<p>Have the wild <b>{nameOf(acting)}</b> flee? It leaves the battle (no XP, no capture).</p>
+						<div class="pair"><button class="btn ghost" onclick={() => menu = "main"}>Back</button><button class="btn sky" disabled={busy} onclick={runAway}>Flee</button></div>
+					{:else}
+						<p class="muted">No wild Pokémon left to flee.</p><button class="back" onclick={() => menu = "main"}>◀ Back</button>
+					{/if}
+				{/if}
+			{:else if !started}
 				<p class="muted">Waiting for the DM to start the battle…</p>
+			{:else if chooseLead || mustSwitch}
+				<p><b>{mustSwitch && me ? `${game.pokemonName(me)} fainted! Who's next?` : "Which Pokémon will you throw out?"}</b></p>
+				<div class="grid2">
+					{#each game.party as p, i (p.id)}
+						<button class="btn choose" disabled={busy || p.hp.current === 0 || p.id === myActiveId} onclick={() => switchTo(p.id)}>
+							<img class="sprite" src={spriteOf(game.species(p.speciesId), p.shiny)} alt="" width="40" height="40" />
+							<span>{game.pokemonName(p)} <small>Lv{p.level} · {p.hp.current}/{p.hp.max}</small>{#if i === 0}<small class="px lead">Lead</small>{/if}</span>
+						</button>
+					{/each}
+				</div>
 			{:else if needInit.length}
 				{@const en = needInit[0]}
 				{@const p = myTrainer?.pokemon[en.pokemonId]}
@@ -278,7 +459,7 @@
 					<button class="btn red" disabled={!me || me.hp.current === 0} onclick={() => menu = "fight"}>Fight</button>
 					<button class="btn gold" onclick={() => menu = "bag"}>Bag</button>
 					<button class="btn mint" onclick={() => menu = "pokemon"}>Pokémon</button>
-					<button class="btn sky" onclick={() => game.notify("Tell your DM you want to run; they end the battle.")}>Run</button>
+					<button class="btn sky" disabled={busy} onclick={runAway}>Run</button>
 				</div>
 			{:else if menu === "fight" && me}
 				<div class="grid2">
@@ -356,6 +537,7 @@
 	.npcimg { width: 96px; height: 96px; image-rendering: pixelated; vertical-align: bottom; filter: drop-shadow(0 3px 0 rgb(0 0 0 / 0.3)); }
 	.npc { width: 100%; text-align: right; font-size: 9px; color: #fff; text-shadow: 0 2px 0 #000; margin: 0; }
 	.foe { all: unset; cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border-radius: 8px; }
+	.foe.acting .hud { box-shadow: 0 0 0 2px var(--g-red); }
 	.foe.selected { background: rgb(255 255 255 / 0.18); box-shadow: 0 0 0 2px var(--g-gold); }
 	.foe:focus-visible { outline: 2px solid var(--g-gold); }
 	.foe.gone .mon img { filter: grayscale(1) opacity(0.4); }
@@ -418,6 +600,16 @@
 	.err { margin: 0; padding: 6px 10px; background: var(--g-red-dark); border-radius: 4px; }
 	.muted { color: var(--g-muted); margin: 0; }
 	.win { color: var(--g-mint); }
+	.choose { display: flex; align-items: center; gap: 6px; text-align: left; text-transform: none; font-family: var(--g-ui); font-size: 14px; }
+	.choose.on { box-shadow: 0 0 0 2px var(--g-gold); }
+	.choose img { width: 40px; height: 40px; flex: none; }
+	.choose small { color: var(--g-muted); }
+	.choose .lead { color: var(--g-gold); font-size: 7px; margin-left: 6px; }
+	.acting { margin: 0; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip-btn { all: unset; cursor: pointer; padding: 4px 10px; border-radius: 999px; border: 2px solid var(--g-edge); background: var(--g-panel-2); font-size: 13px; }
+	.chip-btn.on { background: var(--g-red); color: #fff; }
+	.prompt select { min-height: 36px; }
 	.yourturn { margin: 0; color: var(--g-gold); font-size: 9px; animation: blink 0.8s steps(2) infinite; }
 	@keyframes blink { 50% { opacity: 0.3; } }
 </style>

@@ -7,6 +7,9 @@
 
 	let { onselect }: { onselect: (p: OwnedPokemon) => void } = $props()
 	let dropIndex = $state<number | null>(null)
+	/** Arrange mode: ▲/▼ buttons (touch screens can't drag). The order is the player's choice; nothing is auto-sent. */
+	let arranging = $state(false)
+	const shift = (p: OwnedPokemon, i: number, by: number) => game.move(p.id, { area: "party" }, i + by)
 
 	const drop = (e: DragEvent, index: number) => {
 		e.preventDefault()
@@ -23,7 +26,9 @@
 </script>
 
 <section class="panel party" aria-label="Party">
-	<h2 class="panel-title">Party <span>{game.party.length}/{game.partyLimit}</span></h2>
+	<h2 class="panel-title">Party <span>{game.party.length}/{game.partyLimit}</span>
+		{#if game.party.length > 1}<button class="btn ghost arr" class:on={arranging} onclick={() => arranging = !arranging} aria-pressed={arranging}>{arranging ? "Done" : "Arrange"}</button>{/if}
+	</h2>
 	<ol class="list scroll">
 		{#each game.party as p, i (p.id)}
 			<li
@@ -33,6 +38,13 @@
 				ondrop={(e) => drop(e, i)}
 			>
 				<PokemonSlot pokemon={p} active={!!battle.current && Object.values(battle.current.active).includes(p.id)} {onselect} ondragstart={startDrag} />
+				{#if i === 0 && game.party.length > 1}<span class="lead px" title="First in your party order">Lead</span>{/if}
+				{#if arranging}
+					<span class="order">
+						<button class="btn ghost" disabled={i === 0} onclick={() => shift(p, i, -1)} aria-label="Move {game.pokemonName(p)} up">▲</button>
+						<button class="btn ghost" disabled={i === game.party.length - 1} onclick={() => shift(p, i, 1)} aria-label="Move {game.pokemonName(p)} down">▼</button>
+					</span>
+				{/if}
 			</li>
 		{/each}
 		{#each Array.from({ length: empties }, (_v, n) => n) as i (i)}
@@ -56,7 +68,14 @@
 <style>
 	.party { display: flex; flex-direction: column; min-height: 0; }
 	.list { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
-	li { position: relative; }
+	li { position: relative; display: flex; gap: 6px; align-items: stretch; }
+	li > :global(.slot) { flex: 1; min-width: 0; }
+	.panel-title { display: flex; align-items: center; gap: 8px; }
+	.arr { margin-left: auto; min-height: 28px; padding: 2px 8px; font-size: 7px; }
+	.arr.on { background: var(--g-gold); color: #111; }
+	.lead { position: absolute; top: -4px; left: 6px; z-index: 2; font-size: 6px; padding: 2px 5px; border-radius: 3px; background: var(--g-gold); color: #111; pointer-events: none; }
+	.order { display: flex; flex-direction: column; gap: 4px; }
+	.order .btn { flex: 1; min-height: 32px; min-width: 40px; padding: 0 8px; font-size: 12px; }
 	li.drop-before::before {
 		content: "";
 		position: absolute;

@@ -9,6 +9,9 @@ export type EnemyView = {
 	id: string, speciesId: string, nickname: string | null, shiny: boolean, status: string[], trainerId: string | null,
 	level: number | null, hp: { current: number, max: number } | { fainted: boolean }, moves: KnownMove[] | null,
 	dex: number | null, caught: boolean,
+	/** DM only: the opposing Pokémon's attributes (for move hints when the DM plays it) */
+	attributes?: Attributes | null,
+	fled?: boolean,
 }
 export type AllyView = {
 	trainerId: string, trainerName: string, ownerId: string | null,
@@ -19,7 +22,7 @@ export type EncounterState = {
 	biome: string | null, npc_trainer_id: string | null, participants: string[],
 	reveal: { hp?: boolean, level?: boolean, moves?: boolean, dc?: boolean }, prize_money: number, log: string[],
 	initiative: InitiativeEntry[], turn: number, round: number, active: Record<string, string>,
-	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[],
+	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[], fled?: string[],
 }
 export type BattleView = { encounter: EncounterState, npcName: string | null, npcAvatar?: string | null, enemies: EnemyView[], allies: AllyView[] }
 export type CatchDcs = Record<string, { dc: number, auto: number, override: boolean }>
@@ -43,6 +46,8 @@ class BattleState {
 	openId = $state<string | null>(null)
 	view = $state<BattleView | null>(null)
 	dcs = $state<CatchDcs>({})
+	/** DM: the opposing NPC trainer's bag (for Bag in trainer battles) */
+	npcBag = $state<{ itemId: string, quantity: number }[]>([])
 	error = $state<string | null>(null)
 	private channel: ReturnType<typeof db.channel> | null = null
 	private timer: ReturnType<typeof setTimeout> | undefined
@@ -90,6 +95,11 @@ class BattleState {
 		if (v.error) { this.error = friendlyError(v.error); return }
 		this.view = v.data as BattleView
 		this.dcs = (d.data ?? {}) as CatchDcs
+		const npc = this.view.encounter.npc_trainer_id
+		if (npc && this.view.enemies.some((x) => x.attributes)) {
+			const bag = await db.from("campaign_inventory").select("item_id, quantity").eq("trainer_id", npc)
+			this.npcBag = (bag.data ?? []).map((r) => ({ itemId: r.item_id as string, quantity: r.quantity as number }))
+		} else this.npcBag = []
 		this.error = null
 	}
 
@@ -105,7 +115,22 @@ class BattleState {
 		return { data }
 	}
 
-	start() { return this.call("start_battle", { _encounter: this.openId }) }
+	/** DM starts the battle; in a trainer battle they pick which Pokémon the NPC sends out first. */
+	start(npcLead: string | null = null) { return this.call("start_battle", { _encounter: this.openId, _npc_lead: npcLead }) }
+	/** DM spends PP for an opposing Pokémon. */
+	spendPpFor(pokemonId: string, moveId: string) { return this.call("battle_spend_pp", { _encounter: this.openId, _pokemon: pokemonId, _move: moveId }) }
+	/** Run: the DM makes a wild Pokémon flee (pokemonId); a player announces they are trying to run (trainerId). */
+	runAway(who: { pokemonId: string } | { trainerId: string }) {
+		return this.call("battle_run", { _encounter: this.openId, _pokemon: "pokemonId" in who ? who.pokemonId : null, _trainer: "trainerId" in who ? who.trainerId : null })
+	}
+	/** DM uses an item from the NPC trainer's bag on one of its Pokémon. */
+	async npcUseItem(itemId: string, target: string, heal: number, cures: string[], revive: boolean) {
+		const npc = this.current?.npc_trainer_id
+		if (!npc) return { error: "No trainer bag in a wild battle." }
+		try { await repo.useItem(npc, itemId, target, heal, cures, revive) } catch (err) { return { error: friendlyError(err as Error) } }
+		this.soon()
+		return {}
+	}
 	setInitiative(pokemonId: string, total: number | null) { return this.call("set_initiative", { _encounter: this.openId, _pokemon: pokemonId, _total: total }) }
 	nextTurn(step = 1) { return this.call("next_turn", { _encounter: this.openId, _step: step }) }
 	switchTo(trainerId: string, pokemonId: string) { return this.call("switch_pokemon", { _encounter: this.openId, _trainer: trainerId, _pokemon: pokemonId }) }

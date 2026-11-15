@@ -550,13 +550,20 @@ describe("battles (phase 7) and owner requests", () => {
 		wildIds = (await dm.from("campaign_pokemon").select("id").eq("encounter_id", enc).order("slot")).data!.map((r) => r.id)
 	})
 
-	test("starting a battle builds one initiative slot per Pokémon in battle", async () => {
+	test("starting a battle: nobody's lead is picked for them; each player chooses who to throw out", async () => {
 		expect((await misty.rpc("start_battle", { _encounter: enc })).error).not.toBeNull()
 		expect((await dm.rpc("start_battle", { _encounter: enc })).error).toBeNull()
 		const e = (await misty.from("campaign_encounters").select("initiative, active, round").eq("id", enc).single()).data!
-		expect(e.initiative).toHaveLength(3) // Misty's lead + 2 wild
-		expect(e.active[mistyTrainer]).toBeTruthy()
+		expect(e.initiative).toHaveLength(2) // just the 2 wild; Misty has not chosen yet
+		expect(e.active[mistyTrainer]).toBeUndefined()
 		expect(e.round).toBe(1)
+		expect((await ash.rpc("switch_pokemon", { _encounter: enc, _trainer: mistyTrainer, _pokemon: mistyMon })).error).not.toBeNull()
+		expect((await misty.rpc("switch_pokemon", { _encounter: enc, _trainer: mistyTrainer, _pokemon: mistyMon })).error).toBeNull()
+		const e2 = (await misty.from("campaign_encounters").select("initiative, active, fought").eq("id", enc).single()).data!
+		expect(e2.active[mistyTrainer]).toBe(mistyMon)
+		expect(e2.initiative).toHaveLength(3)
+		expect(e2.initiative[2]).toMatchObject({ pokemonId: mistyMon, trainerId: mistyTrainer, side: "player", total: null })
+		expect(e2.fought).toContain(mistyMon)
 	})
 
 	test("players enter their own initiative total; not others'; only the DM advances turns", async () => {
@@ -613,6 +620,24 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await misty.from("campaign_pokemon").select("trainer_id").eq("id", wildIds[0]).single()).data?.trainer_id).toBe(mistyTrainer)
 		expect((await misty.from("campaign_inventory").select("item_id").eq("trainer_id", mistyTrainer).eq("item_id", "poke-ball")).data).toHaveLength(0)
 		expect((await misty.from("campaign_trainers").select("pokedex").eq("id", mistyTrainer).single()).data?.pokedex.caught).toContain("pidgey")
+	})
+
+	test("the DM plays the opposing side: sees attributes, spends PP, a wild Pokémon can flee; players only announce a run", async () => {
+		const v = (await dm.rpc("encounter_view", { _encounter: enc })).data
+		const byId = (list: { id: string }[]) => list.find((x) => x.id === wildIds[1]) as unknown as Record<string, unknown> & { attributes: { dex: number } | null }
+		expect(byId(v.enemies).attributes?.dex).toBe(14)
+		expect(byId((await misty.rpc("encounter_view", { _encounter: enc })).data.enemies).attributes).toBeNull()
+		expect((await misty.rpc("battle_spend_pp", { _encounter: enc, _pokemon: wildIds[1], _move: "tackle" })).error).not.toBeNull()
+		expect((await dm.rpc("battle_spend_pp", { _encounter: enc, _pokemon: wildIds[1], _move: "tackle" })).error).toBeNull()
+		expect((await dm.from("campaign_pokemon").select("moves").eq("id", wildIds[1]).single()).data!.moves[0].ppUsed).toBe(1)
+		expect((await misty.rpc("battle_run", { _encounter: enc, _pokemon: wildIds[1] })).error).not.toBeNull()
+		expect((await misty.rpc("battle_run", { _encounter: enc, _trainer: mistyTrainer })).error).toBeNull()
+		expect((await dm.rpc("battle_run", { _encounter: enc, _pokemon: wildIds[1] })).error).toBeNull()
+		const e = (await dm.from("campaign_encounters").select("fled, initiative, log").eq("id", enc).single()).data!
+		expect(e.fled).toContain(wildIds[1])
+		expect(e.initiative.some((x: { pokemonId: string }) => x.pokemonId === wildIds[1])).toBe(false)
+		expect(e.log.join(" ")).toMatch(/trying to run away.*fled!/)
+		expect(byId((await dm.rpc("encounter_view", { _encounter: enc })).data.enemies).fled).toBe(true)
 	})
 
 	test("participants have seen every Pokémon in the encounter", async () => {
