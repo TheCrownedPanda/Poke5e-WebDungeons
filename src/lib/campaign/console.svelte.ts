@@ -14,6 +14,9 @@ export type CampaignSettingsRow = {
 	playerVisibility: "full" | "summary" | "none",
 	trainerLeveling: "pokemon-levels" | "pokedex" | "milestone",
 	includeFakemon: boolean,
+	/** milestone leveling: players may level their own trainer up to milestoneLevel while this is on */
+	milestoneUnlocked?: boolean,
+	milestoneLevel?: number | null,
 }
 
 let channelSeq = 0

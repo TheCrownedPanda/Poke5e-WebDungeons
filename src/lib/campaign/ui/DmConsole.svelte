@@ -149,6 +149,19 @@
 			<button class="btn gold" onclick={award} disabled={!bulkExp && !bulkMoney && !bulkPokeExp}>Award</button>
 			<button class="btn mint" onclick={healSelected}>Heal</button>
 		</div>
+		{#if settings.trainerLeveling === "milestone"}
+			{@const top = Math.min(20, Math.max(1, ...c.trainers.filter((t) => t.owner_id).map((t) => t.level)) + 1)}
+			<div class="milestone">
+				{#if settings.milestoneUnlocked}
+					<span>🔓 Players can level up to <b>Lv {settings.milestoneLevel ?? top}</b></span>
+					<button class="btn ghost" onclick={() => saveSettings({ ...settings, milestoneLevel: Math.min(20, (settings.milestoneLevel ?? top) + 1) })}>+1 level</button>
+					<button class="btn" onclick={() => saveSettings({ ...settings, milestoneUnlocked: false })}>🔒 Lock level-ups</button>
+				{:else}
+					<span>🔒 Trainer level-ups are locked (milestones)</span>
+					<button class="btn gold" onclick={() => saveSettings({ ...settings, milestoneUnlocked: true, milestoneLevel: top })}>🔓 Unlock level-ups to Lv {top}</button>
+				{/if}
+			</div>
+		{/if}
 		<div class="table-wrap scroll">
 			<table>
 				<thead>
@@ -310,6 +323,8 @@
 	.bulk label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--g-muted); }
 	.bulk input { width: 80px; }
 	.lbl { font-size: 8px; color: var(--g-gold); margin-right: auto; }
+	.milestone { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 2px solid var(--g-edge); background: color-mix(in srgb, var(--g-gold) 10%, var(--g-panel)); }
+	.milestone span { margin-right: auto; }
 
 	.table-wrap { overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; font-size: 14px; }

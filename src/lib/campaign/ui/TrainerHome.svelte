@@ -19,7 +19,12 @@
 	let sheetOpen = $state(false)
 	$effect(() => {
 		void game.trainer
-		game.trainerProgress().then((p) => progress = p)
+		const check = () => game.trainerProgress().then((p) => progress = p)
+		void check()
+		// The DM can unlock milestone level-ups at any time: re-check now and then and when the tab comes back.
+		const timer = setInterval(check, 15000)
+		window.addEventListener("focus", check)
+		return () => { clearInterval(timer); window.removeEventListener("focus", check) }
 	})
 	let next = $derived(TRAINER_LEVELS_2024.find((r) => r.level === (game.trainer?.level ?? 0) + 1))
 	const methodLabel = { "pokemon-levels": "Pokémon levels", pokedex: "Pokédex entries", milestone: "Milestones" }
@@ -49,7 +54,7 @@
 			{#if progress && progress.level < 20}
 				<div class="tl">
 					{#if progress.method === "milestone"}
-						<span class="px meta">Levels at milestones (DM)</span>
+						<span class="px meta">{progress.unlocked ? (progress.ready ? `Milestone reached! Level up to Lv ${progress.level + 1}` : `Unlocked up to Lv ${progress.target}`) : "Levels at milestones (DM)"}</span>
 					{:else}
 						<span class="px meta">{methodLabel[progress.method]} {progress.current}/{progress.target} → Lv {progress.level + 1}</span>
 						<div class="track"><div class="fill" style:width="{Math.min(100, (progress.current ?? 0) / (progress.target ?? 1) * 100)}%"></div></div>

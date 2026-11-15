@@ -19,7 +19,7 @@ export type PokemonRow = {
 	location: "party" | "box" | "none", box: number, slot: number, source_ref: string | null,
 }
 
-export type TrainerProgress = { method: "pokemon-levels" | "pokedex" | "milestone", level: number, current: number | null, target: number | null, ready: boolean }
+export type TrainerProgress = { method: "pokemon-levels" | "pokedex" | "milestone", level: number, current: number | null, target: number | null, ready: boolean, unlocked?: boolean }
 
 export type InventoryRow = { trainer_id: string, item_id: string, quantity: number }
 
