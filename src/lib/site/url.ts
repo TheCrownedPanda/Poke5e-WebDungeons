@@ -30,6 +30,7 @@ export const Url = {
 	feedback: () => localizeUrl(resolve("/feedback")).pathname,
 	accessibility: () => localizeUrl(resolve("/accessibility")).pathname,
 	privacyPolicy: () => localizeUrl(resolve("/privacy-policy")).pathname,
+	credits: () => localizeUrl(resolve("/credits")).pathname,
 	backups: {
 		home: () => localizeUrl(resolve("/backups")).pathname,
 		schemas: {

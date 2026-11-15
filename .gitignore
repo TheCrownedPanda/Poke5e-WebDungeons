@@ -17,3 +17,6 @@ node_modules
 
 # Other
 /plans
+
+# Foundry pack extraction output (regenerate with scripts/foundry-import/extract-packs.mjs)
+scripts/foundry-import/out/

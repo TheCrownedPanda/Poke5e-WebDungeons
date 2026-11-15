@@ -47,6 +47,7 @@
 					<li><a href="{Url.feedback()}" on:click={close}>Feedback</a></li>
 					<li><a href="{Url.accessibility()}" on:click={close}>Accessibility</a></li>
 					<li><a href="{Url.privacyPolicy()}" on:click={close}>Privacy Policy</a></li>
+					<li><a href="{Url.credits()}" on:click={close}>Credits</a></li>
 					<li><a href="{Url.external.github()}"><GithubIcon /> Github</a></li>
 					<li><a href="{Url.external.discord()}"><DiscordIcon /> Discord</a></li>
 				</ul>
@@ -66,6 +67,7 @@
 					<li><a href="{Url.feedback()}">Feedback</a></li>
 					<li><a href="{Url.accessibility()}" on:click={close}>Accessibility</a></li>
 					<li><a href="{Url.privacyPolicy()}" on:click={close}>Privacy Policy</a></li>
+					<li><a href="{Url.credits()}" on:click={close}>Credits</a></li>
 					<li><a href="{Url.external.github()}"><GithubIcon /> Github</a></li>
 					<li><a href="{Url.external.discord()}"><DiscordIcon /> Discord</a></li>
 					<li><LanguageSwitcher /></li>
