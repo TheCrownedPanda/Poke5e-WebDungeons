@@ -47,6 +47,8 @@ export function toEncounterSpecies(s: SpeciesData): EncounterSpecies {
 		biomes: s.habitat?.biomes ?? [], native: s.habitat?.nativeRegion ?? "", regions: s.habitat?.regions ?? [],
 		shiny: fk ? null : (s.media.mainShiny ?? s.media.spriteShiny ?? null),
 		...(fk ? { fk: true } : {}),
+		// DM-made species with no habitat set live anywhere, like Fakémon (but are always included).
+		...(s.custom && !s.habitat?.biomes?.length ? { custom: true } : {}),
 	}
 }
 

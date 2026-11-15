@@ -44,12 +44,24 @@ export type TrainerSheet = {
 	notes: string,
 	/** trainer icon: a sprite id from static/assets/trainers (Pokémon Showdown trainer sprites) */
 	avatar: string,
+	/** Gym badges and other awards. Only the DM can change these (the server keeps them on player saves). */
+	badges: Badge[],
 }
+
+export type Badge = { name: string, type?: string, earned?: string }
+
+/** Badge names offered as suggestions (the DM can type any name). Type = the gym's specialty, for the emblem colour. */
+export const KNOWN_BADGES: Badge[] = [
+	...[["Boulder", "rock"], ["Cascade", "water"], ["Thunder", "electric"], ["Rainbow", "grass"], ["Soul", "poison"], ["Marsh", "psychic"], ["Volcano", "fire"], ["Earth", "ground"]],
+	...[["Zephyr", "flying"], ["Hive", "bug"], ["Plain", "normal"], ["Fog", "ghost"], ["Storm", "fighting"], ["Mineral", "steel"], ["Glacier", "ice"], ["Rising", "dragon"]],
+	...[["Stone", "rock"], ["Knuckle", "fighting"], ["Dynamo", "electric"], ["Heat", "fire"], ["Balance", "normal"], ["Feather", "flying"], ["Mind", "psychic"], ["Rain", "water"]],
+	...[["Coal", "rock"], ["Forest", "grass"], ["Cobble", "fighting"], ["Fen", "water"], ["Relic", "ghost"], ["Mine", "steel"], ["Icicle", "ice"], ["Beacon", "electric"]],
+].map(([name, type]) => ({ name: `${name} Badge`, type }))
 
 export const DEFAULT_SHEET: TrainerSheet = {
 	attributes: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
 	hpMax: 6, ac: 10, speed: 30, saves: [], skills: {}, path: "", specializations: [], origin: "", background: "",
-	feats: [], gender: "", age: "", description: "", notes: "", avatar: "",
+	feats: [], gender: "", age: "", description: "", notes: "", avatar: "", badges: [],
 }
 
 export const TRAINER_HIT_DIE = "d6"

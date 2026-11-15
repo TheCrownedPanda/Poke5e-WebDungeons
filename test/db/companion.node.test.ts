@@ -807,3 +807,71 @@ describe("campaign export / import (phase 9)", () => {
 		expect((await service.from("campaign_trainers").select("id").eq("campaign_id", copyId)).data).toHaveLength(backup.trainers.length)
 	})
 })
+
+describe("custom species (Fakémon)", () => {
+	const id = `custom-sparkfox-${run}`
+	const species = {
+		id, name: "Sparkfox", number: 10001, type: ["electric"], size: "small", sr: 1, minLevel: 2, ac: 13, hp: 18, hitDice: "d8",
+		speed: [{ type: "walking", value: 35 }], attributes: { str: 8, dex: 15, con: 12, int: 8, wis: 10, cha: 11 },
+		abilities: [{ id: "static", hidden: false }], moves: { start: ["thunder-shock", "growl"], level6: ["spark"] }, media: {},
+	}
+
+	test("only the DM can create one; members can read it; outsiders can't", async () => {
+		expect((await ash.from("campaign_species").insert({ campaign_id: campaignId, id, data: species })).error).not.toBeNull()
+		const r = await dm.from("campaign_species").insert({ campaign_id: campaignId, id, data: species })
+		expect(r.error).toBeNull()
+		const seen = await ash.from("campaign_species").select("id, data").eq("campaign_id", campaignId)
+		expect(seen.data?.map((x) => x.id)).toContain(id)
+		expect(seen.data?.find((x) => x.id === id)?.data.custom).toBe(true)
+		expect((await outsider.from("campaign_species").select("id").eq("campaign_id", campaignId)).data).toEqual([])
+	})
+
+	test("is mirrored into game_species so server rules (capture DC, level-up) use it", async () => {
+		const g = (await service.from("game_species").select("*").eq("id", id).single()).data!
+		expect(g).toMatchObject({ name: "Sparkfox", sr: 1, min_level: 2, hit_die: 8, ac: 13 })
+		await dm.from("campaign_species").update({ data: { ...species, sr: 2 } }).eq("campaign_id", campaignId).eq("id", id)
+		expect((await service.from("game_species").select("sr").eq("id", id).single()).data!.sr).toBe(2)
+	})
+
+	test("a Pokémon of the species can be owned; the species can't be deleted while it exists", async () => {
+		const p = await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { species_id: id, location: "box", slot: 40 })).select().single()
+		expect(p.error).toBeNull()
+		const del = await dm.from("campaign_species").delete().eq("campaign_id", campaignId).eq("id", id)
+		expect(del.error?.message).toMatch(/still exist/)
+		await service.from("campaign_pokemon").delete().eq("id", p.data!.id)
+	})
+
+	test("travels with campaign backups", async () => {
+		const { data: exported } = await dm.rpc("export_campaign_species", { _campaign: campaignId })
+		expect(exported.map((x: { id: string }) => x.id)).toContain(id)
+		expect((await ash.rpc("export_campaign_species", { _campaign: campaignId })).data).toEqual([])
+		const { data: copyId } = await dm.rpc("create_campaign", { _name: `Species copy ${run}` })
+		const r = await dm.rpc("import_campaign_species", { _campaign: copyId, _species: exported })
+		expect(r.error).toBeNull()
+		expect((await service.from("campaign_species").select("id").eq("campaign_id", copyId)).data).toHaveLength(exported.length)
+		// deleting one campaign's copy keeps the shared game_species row for the other
+		await dm.from("campaign_species").delete().eq("campaign_id", copyId).eq("id", id)
+		expect((await service.from("game_species").select("id").eq("id", id)).data).toHaveLength(1)
+		await dm.from("campaign_species").delete().eq("campaign_id", campaignId).eq("id", id)
+		expect((await service.from("game_species").select("id").eq("id", id)).data).toHaveLength(0)
+	})
+})
+
+describe("badges", () => {
+	test("only the DM can award badges; a player's sheet save keeps them", async () => {
+		const sheetOf = async () => (await service.from("campaign_trainers").select("sheet").eq("id", ashTrainer).single()).data!.sheet
+		const base = await sheetOf()
+		const award = await dm.from("campaign_trainers").update({ sheet: { ...base, badges: [{ name: "Boulder Badge", type: "rock" }] } }).eq("id", ashTrainer)
+		expect(award.error).toBeNull()
+		// Ash tries to give himself a badge while also editing his notes: notes save, badges stay as the DM set them
+		const forged = await ash.from("campaign_trainers").update({ sheet: { ...base, notes: "hello", badges: [{ name: "Boulder Badge" }, { name: "Earth Badge" }] } }).eq("id", ashTrainer)
+		expect(forged.error).toBeNull()
+		let sheet = await sheetOf()
+		expect(sheet.notes).toBe("hello")
+		expect(sheet.badges).toEqual([{ name: "Boulder Badge", type: "rock" }])
+		// a stale sheet without badges doesn't wipe them either
+		await ash.from("campaign_trainers").update({ sheet: { ...base, notes: "stale" } }).eq("id", ashTrainer)
+		sheet = await sheetOf()
+		expect(sheet.badges).toHaveLength(1)
+	})
+})

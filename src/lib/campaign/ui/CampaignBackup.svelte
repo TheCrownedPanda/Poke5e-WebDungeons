@@ -12,8 +12,10 @@
 	const exportNow = async () => {
 		busy = true
 		const { data, error } = await db.rpc("export_campaign", { _campaign: s.currentId })
+		const species = await db.rpc("export_campaign_species", { _campaign: s.currentId })
 		busy = false
-		if (error) return msg = friendlyError(error)
+		if (error || species.error) return msg = friendlyError(error ?? species.error)
+		;(data as Record<string, unknown>).species = species.data
 		const name = (s.current?.campaigns.name ?? "campaign").replace(/[^a-z0-9]+/gi, "-")
 		const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" })
 		const a = document.createElement("a")
@@ -32,6 +34,11 @@
 		try { data = JSON.parse(await file.text()) } catch { input.value = ""; return msg = "That file isn't valid JSON." }
 		if (!confirm(`Restore “${file.name}” into ${s.current?.campaigns.name}? This replaces every trainer, Pokémon, bag, encounter and shop in this campaign.`)) { input.value = ""; return }
 		busy = true
+		const species = (data as { species?: unknown[] }).species
+		if (species?.length) {
+			const sp = await db.rpc("import_campaign_species", { _campaign: s.currentId, _species: species })
+			if (sp.error) { busy = false; input.value = ""; return msg = friendlyError(sp.error) }
+		}
 		const { data: r, error } = await db.rpc("import_campaign", { _campaign: s.currentId, _data: data, _replace: true, _settings: withSettings })
 		busy = false
 		input.value = ""
@@ -44,7 +51,7 @@
 </script>
 
 <div class="bk">
-	<p class="muted">A backup is the whole campaign in one file: settings, trainers and their sheets, Pokémon, bags, encounters, encounter tables and saved shops. Players are reconnected by username when you restore.</p>
+	<p class="muted">A backup is the whole campaign in one file: settings, custom species, trainers and their sheets, Pokémon, bags, encounters, encounter tables and saved shops. Players are reconnected by username when you restore.</p>
 	<div class="row">
 		<button class="btn sky" disabled={busy} onclick={exportNow}>⬇ Export campaign</button>
 		<label class="btn red file">⬆ Restore from backup…<input type="file" accept=".json,application/json" onchange={restore} disabled={busy} /></label>

@@ -4,6 +4,7 @@
 import { browser } from "$app/environment"
 import type { GameData } from "./gameData"
 import { loadGameData } from "./gameData"
+import { withCustomSpecies } from "./tools/customSpecies"
 import { repo, type TrainerProgress, type TrainerRow } from "./repo"
 import { applyLevelUp, type LevelUpChoices } from "./levelup"
 import { friendlyError } from "./supabase"
@@ -38,6 +39,7 @@ class Game {
 	toast = $state<string | null>(null)
 	private toastTimer: ReturnType<typeof setTimeout> | undefined
 	private unsubscribe: (() => void) | null = null
+	private unsubscribeSpecies: (() => void) | null = null
 	private refreshTimer: ReturnType<typeof setTimeout> | undefined
 	private initKey: string | null = null
 
@@ -57,7 +59,9 @@ class Game {
 		this.loading = true
 		this.error = null
 		try {
-			this.data ??= await loadGameData()
+			await this.loadCustomSpecies(ctx.campaignId)
+			this.unsubscribeSpecies?.()
+			this.unsubscribeSpecies = browser ? repo.subscribeCustomSpecies(ctx.campaignId, () => void this.loadCustomSpecies(ctx.campaignId).catch(() => {})) : null
 			this.trainers = await repo.trainers(ctx.campaignId)
 			const local = browser ? readLocal(this.localKey) : null
 			this.encounter = local?.encounter ?? null
@@ -73,6 +77,12 @@ class Game {
 		} finally {
 			this.loading = false
 		}
+	}
+
+	/** Merges this campaign's DM-made species into the game data (re-run when the DM edits them). */
+	async loadCustomSpecies(campaignId: string) {
+		const [base, custom] = await Promise.all([loadGameData(), repo.customSpecies(campaignId)])
+		if (this.ctx?.campaignId === campaignId) this.data = withCustomSpecies(base, custom)
 	}
 
 	/** DM: switch which trainer the board shows. Players only ever see their own. */

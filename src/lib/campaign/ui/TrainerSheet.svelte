@@ -5,7 +5,7 @@
 	import { TrainerPaths } from "$lib/trainers/paths/2024"
 	import { SpecializationList } from "$lib/trainers/specializations/2024/SpecializationList"
 	import { ATTRIBUTES, modifier, proficiencyBonus } from "../rules"
-	import { readSheet, saveBonus, SKILLS, skillBonus, specializationSlots, TRAINER_HIT_DIE, type TrainerSheet } from "../trainerSheet"
+	import { KNOWN_BADGES, readSheet, saveBonus, SKILLS, skillBonus, specializationSlots, TRAINER_HIT_DIE, type TrainerSheet } from "../trainerSheet"
 	import { TRAINER_LEVELS_2024 } from "../levelup"
 	import { typeColor } from "./types"
 	import HpBar from "./HpBar.svelte"
@@ -21,6 +21,14 @@
 	let featText = $state("")
 	let picking = $state(false)
 	let msg = $state<string | null>(null)
+	let badgeText = $state("")
+	const addBadge = () => {
+		const name = badgeText.trim()
+		if (!name) return
+		const known = KNOWN_BADGES.find((b) => b.name.toLowerCase() === name.toLowerCase())
+		sheet.badges = [...sheet.badges, { name: known?.name ?? name, ...(known?.type ? { type: known.type } : {}), earned: new Date().toISOString().slice(0, 10) }]
+		badgeText = ""
+	}
 
 	const level = game.trainer?.level ?? 1
 	const prof = proficiencyBonus(level)
@@ -145,6 +153,22 @@
 		{:else if sheet.background}<p>{sheet.background}</p>{/if}
 		<div class="specs">{#each sheet.feats as f, i (i)}<span class="chip featchip">{f}{#if editing}<button class="x" onclick={() => sheet.feats = sheet.feats.filter((_v, j) => j !== i)} aria-label="Remove">✕</button>{/if}</span>{/each}</div>
 
+		<h3 class="px">Badges <small>{sheet.badges.length}</small></h3>
+		{#if sheet.badges.length}
+			<div class="badges">
+				{#each sheet.badges as b, i (i)}
+					<span class="badge" title={b.earned ? `Earned ${b.earned}` : ""}>
+						<span class="gem" style:background={b.type ? typeColor(b.type) : "var(--g-gold)"}></span>{b.name}
+						{#if editing && game.isDm}<button class="x" onclick={() => sheet.badges = sheet.badges.filter((_v, j) => j !== i)} aria-label="Remove badge">✕</button>{/if}
+					</span>
+				{/each}
+			</div>
+		{:else}<p class="muted">No badges yet.</p>{/if}
+		{#if editing && game.isDm}
+			<div class="featadd"><input list="ts-badges" bind:value={badgeText} placeholder="Award a badge" /><button class="btn sm" onclick={addBadge}>Award</button></div>
+			<datalist id="ts-badges">{#each KNOWN_BADGES as b (b.name)}<option value={b.name}></option>{/each}</datalist>
+		{:else if editing}<p class="muted">Badges are awarded by the DM.</p>{/if}
+
 		<h3 class="px">Class features gained</h3>
 		<p class="muted">{gained.flatMap((r) => r.features).join(" · ")}</p>
 
@@ -196,6 +220,9 @@
 	@media (max-width: 520px) { .attrs { grid-template-columns: repeat(3, 1fr); } .row4 { grid-template-columns: repeat(2, 1fr); } }
 	.attr b { font-size: 18px; }
 	.attr small { color: var(--g-mint); }
+	.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+	.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--g-line); border-radius: 999px; font-size: 13px; }
+	.gem { width: 12px; height: 12px; transform: rotate(45deg); border: 1px solid rgb(255 255 255 / 0.5); box-shadow: inset 0 0 0 2px rgb(0 0 0 / 0.15); }
 	.save { all: unset; cursor: pointer; font-size: 11px; padding: 2px 6px; border-radius: 3px; color: var(--g-muted); border: 1px solid var(--g-line); }
 	.save.on { background: var(--g-sky); color: #06223a; border-color: transparent; }
 	.save:disabled { cursor: default; }

@@ -2,6 +2,7 @@
 // Row <-> game-type mapping is pure and tested; the rest are thin calls the store uses.
 import type { RealtimeChannel } from "@supabase/supabase-js"
 import { campaignDb as db } from "./supabase"
+import type { SpeciesData } from "./gameData"
 import type { Attributes, InventoryEntry, KnownMove, OwnedPokemon, StatusCondition, Trainer } from "./types"
 
 export type TrainerRow = {
@@ -158,6 +159,30 @@ export const repo = {
 	 * Also fires once the subscription is live (catching anything that changed while it connected), and when a
 	 * sleeping phone or background tab comes back, since sockets can drop events while suspended.
 	 */
+	/** This campaign's DM-made custom species (full species entries). */
+	async customSpecies(campaignId: string): Promise<SpeciesData[]> {
+		const { data, error } = await db.from("campaign_species").select("id, data").eq("campaign_id", campaignId)
+		if (error) throw error
+		return (data ?? []).map((r) => ({ ...(r.data as SpeciesData), id: r.id, custom: true }))
+	},
+
+	async saveCustomSpecies(campaignId: string, species: SpeciesData): Promise<void> {
+		const { error } = await db.from("campaign_species").upsert({ campaign_id: campaignId, id: species.id, data: species })
+		if (error) throw error
+	},
+
+	async deleteCustomSpecies(campaignId: string, id: string): Promise<void> {
+		const { error } = await db.from("campaign_species").delete().eq("campaign_id", campaignId).eq("id", id)
+		if (error) throw error
+	},
+
+	subscribeCustomSpecies(campaignId: string, onChange: () => void): () => void {
+		const channel: RealtimeChannel = db.channel(`species:${campaignId}:${++channelSeq}`)
+			.on("postgres_changes", { event: "*", schema: "public", table: "campaign_species", filter: `campaign_id=eq.${campaignId}` }, onChange)
+			.subscribe()
+		return () => { void db.removeChannel(channel) }
+	},
+
 	subscribe(trainerId: string, onChange: () => void): () => void {
 		const channel: RealtimeChannel = db.channel(`trainer:${trainerId}:${++channelSeq}`)
 			.on("postgres_changes", { event: "*", schema: "public", table: "campaign_trainers", filter: `id=eq.${trainerId}` }, onChange)

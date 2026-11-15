@@ -20,6 +20,8 @@ export type SpeciesData = {
 	moves: Record<string, string[] | number[]> & { start: string[] },
 	media: { main?: string, sprite?: string, mainShiny?: string, spriteShiny?: string },
 	habitat?: { biomes: string[], nativeRegion?: string, regions: string[] },
+	/** DM-made custom species (tools/customSpecies.ts). */
+	custom?: boolean,
 }
 
 export type MoveData = {

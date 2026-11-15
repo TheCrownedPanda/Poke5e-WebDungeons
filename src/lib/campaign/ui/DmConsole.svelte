@@ -20,9 +20,10 @@
 	import CampaignBackup from "./CampaignBackup.svelte"
 	import ShopApp from "./ShopApp.svelte"
 	import LootApp from "./LootApp.svelte"
+	import CustomSpeciesEditor from "./CustomSpeciesEditor.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
 
-	let tab = $state<"campaign" | "encounters" | "shop" | "import">("campaign")
+	let tab = $state<"campaign" | "encounters" | "shop" | "species" | "import">("campaign")
 	let genConfig = $state<GeneratorConfig | null>(null)
 	let genKey = $state(0)
 	$effect(() => {
@@ -122,6 +123,7 @@
 	<button role="tab" class="px" aria-selected={tab === "campaign"} onclick={() => tab = "campaign"}>Campaign</button>
 	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
 	<button role="tab" class="px" aria-selected={tab === "shop"} onclick={() => tab = "shop"}>Shop &amp; Loot</button>
+	<button role="tab" class="px" aria-selected={tab === "species"} onclick={() => tab = "species"}>Species</button>
 	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Backup &amp; Import</button>
 </div>
 
@@ -129,6 +131,13 @@
 <div class="console">
 	<section class="panel"><h2 class="panel-title">Shop</h2><ShopApp /></section>
 	<section class="panel"><h2 class="panel-title">Loot</h2><LootApp /></section>
+</div>
+{:else if tab === "species"}
+<div class="console">
+	<section class="panel battle-col">
+		<h2 class="panel-title">Custom species (Fakémon)</h2>
+		<CustomSpeciesEditor />
+	</section>
 </div>
 {:else if tab === "import"}
 <div class="console">

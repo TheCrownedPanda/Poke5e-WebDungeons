@@ -47,7 +47,9 @@ export function counts(dex: Dex | undefined) {
 /** Number label as the module shows it: 3-digit Pokédex number, Fakémon F01, F02… */
 export function dexLabel(s: SpeciesData): string {
 	const f = FAKEMON_IDS.indexOf(s.id)
-	return f >= 0 ? `F${String(f + 1).padStart(2, "0")}` : String(s.number).padStart(3, "0")
+	if (f >= 0) return `F${String(f + 1).padStart(2, "0")}`
+	if (s.custom) return `C${String(s.number - 10000).padStart(2, "0")}`
+	return String(s.number).padStart(3, "0")
 }
 
 /** Sets one species' status on a Pokédex (DM "Set status": Not seen / Seen / Caught). */
