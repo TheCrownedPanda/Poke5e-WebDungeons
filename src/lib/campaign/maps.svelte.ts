@@ -2,7 +2,7 @@
 // Images are only fetched when the map on show changes; token moves arrive as small Realtime rows.
 import { campaignDb as db, friendlyError } from "./supabase"
 
-export type MapInfo = { id: string, name: string, width: number, height: number }
+export type MapInfo = { id: string, name: string, width: number, height: number, thumb: string | null }
 export type MapToken = {
 	id: string, campaign_id: string, map_id: string, kind: "trainer" | "pokemon",
 	ref_id: string | null, owner_trainer: string | null, label: string, image: string, x: number, y: number,
@@ -14,7 +14,10 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n))
 class MapState {
 	campaignId = $state<string | null>(null)
 	maps = $state<MapInfo[]>([])
+	/** the active map: what players see */
 	currentId = $state<string | null>(null)
+	/** DM only: a map being looked at without making it active (null = the active one) */
+	viewId = $state<string | null>(null)
 	image = $state<string | null>(null)
 	tokens = $state<MapToken[]>([])
 	error = $state<string | null>(null)
@@ -27,7 +30,10 @@ class MapState {
 	private pending = new Map<string, { x: number, y: number }>()
 	private timer: ReturnType<typeof setTimeout> | undefined
 
-	get current(): MapInfo | null { return this.maps.find((m) => m.id === this.currentId) ?? null }
+	/** the map on this screen: the DM's preview, else the active one */
+	get shownId(): string | null { return this.viewId && this.maps.some((m) => m.id === this.viewId) ? this.viewId : this.currentId }
+	get current(): MapInfo | null { return this.maps.find((m) => m.id === this.shownId) ?? null }
+	get active(): MapInfo | null { return this.maps.find((m) => m.id === this.currentId) ?? null }
 
 	async watch(campaignId: string) {
 		if (this.campaignId === campaignId && this.channel) return
@@ -50,7 +56,7 @@ class MapState {
 		const row = (p.eventType === "DELETE" ? p.old : p.new) as MapToken
 		if (!row?.id) return
 		if (p.eventType === "DELETE") { this.tokens = this.tokens.filter((t) => t.id !== row.id); return }
-		if (row.map_id !== this.currentId) return
+		if (row.map_id !== this.shownId) return
 		if (row.id === this.dragging) return
 		const i = this.tokens.findIndex((t) => t.id === row.id)
 		this.tokens = i < 0 ? [...this.tokens, row] : this.tokens.map((t) => t.id === row.id ? row : t)
@@ -60,7 +66,7 @@ class MapState {
 		const id = this.campaignId
 		if (!id) return
 		const [list, state] = await Promise.all([
-			db.from("campaign_maps").select("id, name, width, height").eq("campaign_id", id).order("created_at"),
+			db.from("campaign_maps").select("id, name, width, height, thumb").eq("campaign_id", id).order("name"),
 			db.from("campaign_map_state").select("map_id").eq("campaign_id", id).maybeSingle(),
 		])
 		if (this.campaignId !== id) return
@@ -72,22 +78,28 @@ class MapState {
 		await this.loadCurrent()
 	}
 
+	/** DM: look at a map without changing what players see (null = back to the active map) */
+	async view(mapId: string | null) {
+		this.viewId = mapId === this.currentId ? null : mapId
+		await this.loadCurrent()
+	}
+
 	private async loadCurrent() {
-		const mapId = this.currentId
+		const mapId = this.shownId
 		if (!mapId) { this.image = null; this.tokens = []; return }
 		if (!this.images.has(mapId)) {
 			const { data } = await db.from("campaign_maps").select("image").eq("id", mapId).maybeSingle()
 			if (data?.image) this.images.set(mapId, data.image as string)
 		}
 		const { data: toks } = await db.from("campaign_map_tokens").select("*").eq("map_id", mapId)
-		if (this.currentId !== mapId) return
+		if (this.shownId !== mapId) return
 		this.image = this.images.get(mapId) ?? null
 		this.tokens = (toks ?? []) as MapToken[]
 	}
 
 	// ---- DM: maps
-	async upload(name: string, image: string, width: number, height: number) {
-		const { data, error } = await db.from("campaign_maps").insert({ campaign_id: this.campaignId, name, image, width, height }).select("id").single()
+	async upload(name: string, image: string, width: number, height: number, thumb: string | null = null) {
+		const { data, error } = await db.from("campaign_maps").insert({ campaign_id: this.campaignId, name, image, width, height, thumb }).select("id").single()
 		if (error) return friendlyError(error)
 		this.images.set(data.id as string, image)
 		return this.show(data.id as string)
@@ -95,6 +107,7 @@ class MapState {
 	async show(mapId: string | null) {
 		const { error } = await db.from("campaign_map_state").upsert({ campaign_id: this.campaignId, map_id: mapId, updated_at: new Date().toISOString() })
 		if (error) return friendlyError(error)
+		this.viewId = null
 		await this.reload()
 		return null
 	}
@@ -112,9 +125,9 @@ class MapState {
 
 	// ---- tokens
 	async place(t: Pick<MapToken, "kind" | "ref_id" | "owner_trainer" | "label" | "image">, at: { x: number, y: number }) {
-		if (!this.currentId) return "No map is on show."
+		if (!this.shownId) return "No map is on show."
 		const { data, error } = await db.from("campaign_map_tokens")
-			.insert({ ...t, campaign_id: this.campaignId, map_id: this.currentId, x: clamp(at.x), y: clamp(at.y) }).select("*").single()
+			.insert({ ...t, campaign_id: this.campaignId, map_id: this.shownId, x: clamp(at.x), y: clamp(at.y) }).select("*").single()
 		if (error) return /duplicate|unique/i.test(error.message) ? "That's already on the map." : friendlyError(error)
 		if (!this.tokens.some((x) => x.id === data.id)) this.tokens = [...this.tokens, data as MapToken]
 		return null
@@ -144,14 +157,14 @@ class MapState {
 
 export const maps = new MapState()
 
-/** Shrinks an uploaded map image so phones load it quickly (longest side ≤ 2400 px). */
-export async function resizeMapImage(file: File): Promise<{ image: string, width: number, height: number }> {
+/** Shrinks an uploaded map image (longest side ≤ 4096 px) and makes a small preview for the DM's gallery. */
+export async function resizeMapImage(file: File): Promise<{ image: string, width: number, height: number, thumb: string }> {
 	const url = URL.createObjectURL(file)
 	try {
 		const img = await new Promise<HTMLImageElement>((resolve, reject) => {
 			const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error("That file isn't an image.")); i.src = url
 		})
-		const scale = Math.min(1, 2400 / Math.max(img.width, img.height))
+		const scale = Math.min(1, 4096 / Math.max(img.width, img.height))
 		const width = Math.round(img.width * scale), height = Math.round(img.height * scale)
 		const canvas = document.createElement("canvas")
 		canvas.width = width; canvas.height = height
@@ -160,8 +173,12 @@ export async function resizeMapImage(file: File): Promise<{ image: string, width
 		g.imageSmoothingQuality = "high"
 		g.drawImage(img, 0, 0, width, height)
 		let image = canvas.toDataURL("image/jpeg", 0.85)
-		if (image.length > 3_500_000) image = canvas.toDataURL("image/jpeg", 0.7)
-		return { image, width, height }
+		if (image.length > 5_000_000) image = canvas.toDataURL("image/jpeg", 0.7)
+		const ts = Math.min(1, 360 / Math.max(width, height))
+		const small = document.createElement("canvas")
+		small.width = Math.round(width * ts); small.height = Math.round(height * ts)
+		small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height)
+		return { image, width, height, thumb: small.toDataURL("image/jpeg", 0.75) }
 	} finally {
 		URL.revokeObjectURL(url)
 	}

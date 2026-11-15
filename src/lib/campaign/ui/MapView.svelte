@@ -17,6 +17,9 @@
 	let tx = $state(0)
 	let ty = $state(0)
 	let paletteOpen = $state(false)
+	/** DM: the map gallery (opens by itself when there is no active map yet) */
+	let galleryOpen = $state(false)
+	$effect(() => { if (game.isDm && !maps.currentId && maps.maps.length) galleryOpen = true })
 	let selectedId = $state<string | null>(null)
 	let msg = $state<string | null>(null)
 	let busy = $state(false)
@@ -38,6 +41,7 @@
 	}
 	$effect(() => { void map?.id; void viewport; fit() })
 	onMount(() => {
+		void maps.reload()
 		const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onclose() }
 		window.addEventListener("keydown", onKey)
 		window.addEventListener("resize", fit)
@@ -168,7 +172,7 @@
 		busy = true
 		try {
 			const r = await resizeMapImage(file)
-			say(await maps.upload(file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Map", r.image, r.width, r.height))
+			say(await maps.upload(file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Map", r.image, r.width, r.height, r.thumb))
 		} catch (err) { say((err as Error).message) }
 		busy = false
 	}
@@ -186,10 +190,10 @@
 	<header class="bar">
 		<b class="px ttl">{map?.name ?? "Map"}</b>
 		{#if isDm}
-			<select aria-label="Map on show" value={maps.currentId ?? ""} onchange={(e) => maps.show(e.currentTarget.value || null)}>
-				<option value="">— nothing on show —</option>
-				{#each maps.maps as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-			</select>
+			{#if map && map.id === maps.currentId}<span class="chip-active px">Active · players see this</span>
+			{:else if map}<span class="chip-preview px">Preview · players see {maps.active?.name ?? "nothing"}</span>
+				<button class="btn mint sm" onclick={() => maps.show(map!.id)}>Make active</button>{/if}
+			<button class="btn sm" aria-expanded={galleryOpen} onclick={() => galleryOpen = !galleryOpen}>Maps ({maps.maps.length})</button>
 			<button class="btn sm" disabled={busy} onclick={() => fileInput?.click()}>Upload map</button>
 			<input bind:this={fileInput} type="file" accept="image/*" hidden onchange={upload} />
 			{#if map}<button class="btn ghost sm" onclick={rename}>Rename</button><button class="btn ghost sm" onclick={del}>Delete</button>{/if}
@@ -224,9 +228,33 @@
 			</div>
 		{:else}
 			<div class="empty">
-				{#if isDm}<p>No map on show. <b>Upload map</b> (any picture: a town, a route, a dungeon) or pick one above.</p>
+				{#if isDm}<p>No active map. Open <b>Maps</b> and press <b>Make active</b> on one, or <b>Upload map</b> (any picture: a town, a route, a dungeon).</p>
 				{:else}<p class="px">The DM hasn't put a map up yet.</p>{/if}
 			</div>
+		{/if}
+
+		{#if galleryOpen && isDm}
+			<section class="gallery panel" aria-label="Maps">
+				<header><h3 class="px">Maps</h3><button class="btn ghost xs" onclick={() => galleryOpen = false} aria-label="Close maps">✕</button></header>
+				<ul>
+					{#each maps.maps as m (m.id)}
+						<li class:active={m.id === maps.currentId} class:viewing={m.id === map?.id}>
+							<button class="thumb" onclick={() => { void maps.view(m.id); galleryOpen = false }} aria-label="View {m.name}">
+								{#if m.thumb}<img src={m.thumb} alt="" />{:else}<span class="px">{m.name}</span>{/if}
+								{#if m.id === maps.currentId}<span class="badge px">Active</span>{/if}
+							</button>
+							<span class="mname">{m.name}</span>
+							<span class="acts">
+								<button class="btn ghost xs" onclick={() => { void maps.view(m.id); galleryOpen = false }}>View</button>
+								{#if m.id === maps.currentId}<button class="btn ghost xs" onclick={() => maps.show(null)}>Hide from players</button>
+								{:else}<button class="btn mint xs" onclick={() => { void maps.show(m.id); galleryOpen = false }}>Make active</button>{/if}
+							</span>
+						</li>
+					{/each}
+				</ul>
+				{#if !maps.maps.length}<p class="hint">No maps yet. Upload one.</p>{/if}
+				<p class="hint">View lets you look at a map without changing what players see. The active map is the one on every player's screen.</p>
+			</section>
 		{/if}
 
 		{#if paletteOpen && map}
@@ -281,7 +309,6 @@
 	.mapview { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #0c0e16; color: var(--g-text); }
 	.bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: linear-gradient(180deg, #232842, #181c2c); border-bottom: 2px solid var(--g-edge); }
 	.ttl { font-size: 10px; margin-right: 6px; }
-	.bar select { min-height: 34px; max-width: 220px; }
 	.grow { flex: 1; }
 	.sm { min-height: 34px; padding: 6px 10px; font-size: 8px; }
 	.xs { min-height: 30px; padding: 2px 8px; font-size: 7px; }
@@ -310,6 +337,22 @@
 	.tok.sel { z-index: 3; }
 	.tok:focus-visible .lbl { outline: 2px solid var(--g-gold); }
 	.empty { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--g-muted); }
+	.chip-active, .chip-preview { font-size: 7px; padding: 5px 8px; border-radius: 999px; border: 2px solid var(--g-edge); }
+	.chip-active { background: #1c5a3a; color: #bff5d6; }
+	.chip-preview { background: #5a4a1c; color: #ffe9a8; }
+	.gallery { position: absolute; inset: 12px; z-index: 5; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow-y: auto; }
+	.gallery header { display: flex; justify-content: space-between; align-items: center; }
+	.gallery h3 { font-size: 10px; margin: 0; }
+	.gallery ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+	.gallery li { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 8px; }
+	.gallery li.active { border-color: #2fbf71; box-shadow: 0 0 0 2px #2fbf71; }
+	.gallery li.viewing:not(.active) { border-color: var(--g-gold); }
+	.thumb { all: unset; cursor: pointer; position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 6px; background: #10121c; }
+	.thumb img { width: 100%; height: 100%; object-fit: cover; }
+	.thumb:focus-visible { outline: 2px solid var(--g-gold); }
+	.badge { position: absolute; top: 6px; left: 6px; font-size: 7px; padding: 3px 6px; border-radius: 4px; background: #2fbf71; color: #062b17; }
+	.mname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.acts { display: flex; gap: 6px; flex-wrap: wrap; }
 	.palette { width: 300px; max-width: 85vw; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; border-radius: 0; border-width: 0 0 0 2px; }
 	.palette h3 { font-size: 9px; margin: 0; }
 	.palette label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--g-muted); }
@@ -324,7 +367,9 @@
 	.selbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--g-panel); border: 2px solid var(--g-edge); border-radius: 8px; }
 	.msg { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); margin: 0; padding: 10px 14px; background: #f4f1e8; color: #22222a; border: 3px solid #3a3f55; border-radius: 6px; font-size: 9px; }
 	@media (max-width: 760px) {
+		.bar { gap: 4px; padding: 6px 8px; }
+		.ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.grow { display: none; }
 		.palette { position: absolute; right: 0; top: 0; bottom: 0; box-shadow: -4px 0 0 rgb(0 0 0 / 0.3); }
-		.bar select { max-width: 140px; }
 	}
 </style>
