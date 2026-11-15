@@ -1,0 +1,110 @@
+/* Table Companion game theme. Original palette: night-blue panels, pokéball-red and mint accents. */
+.game {
+	--g-bg: #10121b;
+	--g-bg-glow: #1a2033;
+	--g-panel: #1b1f2e;
+	--g-panel-2: #242a3e;
+	--g-panel-3: #2e3550;
+	--g-edge: #07080d;
+	--g-line: #363e5a;
+	--g-text: #eef1f8;
+	--g-muted: #97a0b8;
+	--g-red: #ff5a5f;
+	--g-red-dark: #c23b40;
+	--g-mint: #3ee0a1;
+	--g-gold: #ffcb4c;
+	--g-sky: #5bb4ff;
+	--g-violet: #b18cff;
+	--g-hp-high: #3ee0a1;
+	--g-hp-mid: #ffcb4c;
+	--g-hp-low: #ff5a5f;
+	--g-pixel: "Press Start 2P", ui-monospace, monospace;
+	--g-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--g-bevel: inset 0 -3px 0 rgb(0 0 0 / 0.35), inset 0 2px 0 rgb(255 255 255 / 0.08);
+
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: radial-gradient(ellipse at 50% 0%, var(--g-bg-glow), var(--g-bg) 70%);
+	color: var(--g-text);
+	font-family: var(--g-ui);
+	font-size: 15px;
+	line-height: 1.4;
+	overflow: hidden;
+}
+
+.game *, .game *::before, .game *::after { box-sizing: border-box; }
+.game a { color: var(--g-sky); }
+.game :focus-visible { outline: 2px solid var(--g-gold); outline-offset: 2px; }
+
+.game .px { font-family: var(--g-pixel); letter-spacing: 0.02em; }
+
+.game .panel {
+	background: var(--g-panel);
+	border: 2px solid var(--g-edge);
+	box-shadow: 0 0 0 2px var(--g-line), 0 6px 0 rgb(0 0 0 / 0.3);
+	border-radius: 6px;
+}
+
+.game .panel-title {
+	font-family: var(--g-pixel);
+	font-size: 10px;
+	text-transform: uppercase;
+	color: var(--g-muted);
+	padding: 10px 12px 8px;
+	border-bottom: 2px solid var(--g-edge);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.game .btn {
+	font-family: var(--g-pixel);
+	font-size: 10px;
+	text-transform: uppercase;
+	color: var(--g-text);
+	background: var(--g-panel-3);
+	border: 2px solid var(--g-edge);
+	border-radius: 4px;
+	box-shadow: var(--g-bevel);
+	padding: 10px 12px;
+	cursor: pointer;
+	min-height: 40px;
+}
+.game .btn:hover { filter: brightness(1.15); }
+.game .btn:active { transform: translateY(2px); box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.35); }
+.game .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.game .btn.red { background: var(--g-red); }
+.game .btn.mint { background: #23a876; }
+.game .btn.gold { background: #c99419; }
+.game .btn.sky { background: #2f7fd0; }
+.game .btn.ghost { background: transparent; box-shadow: none; border-color: var(--g-line); }
+
+.game input, .game select {
+	font: inherit;
+	color: var(--g-text);
+	background: var(--g-bg);
+	border: 2px solid var(--g-line);
+	border-radius: 4px;
+	padding: 8px 10px;
+	min-height: 40px;
+}
+@media (pointer: coarse) { .game input, .game select { font-size: 16px; } }
+
+.game .sprite { image-rendering: pixelated; }
+
+.game .chip {
+	display: inline-block;
+	font-family: var(--g-pixel);
+	font-size: 8px;
+	text-transform: uppercase;
+	padding: 4px 6px;
+	border-radius: 3px;
+	color: #fff;
+	text-shadow: 0 1px 0 rgb(0 0 0 / 0.5);
+	border: 1px solid rgb(0 0 0 / 0.4);
+}
+
+.game .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--g-line) transparent; }

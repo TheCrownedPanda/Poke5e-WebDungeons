@@ -72,6 +72,8 @@
 	} = $props()
 
 	let activeSection = $derived(data.activeSection)
+	// The game interface at /play has its own full-screen shell, without the Poke5e header and footer.
+	let isGameShell = $derived(/^\/([a-z]{2}\/)?play(\/|$)/.test($page.url.pathname))
 
 	// Deactivated due to major performance issues on mobile and Safari; needs to be revisited
 	// initializeTransitions()
@@ -80,7 +82,7 @@
 		// Skip on initial hydration ("enter"): stores are already fresh, and resetting would wipe
 		// anything the user typed into a search field before hydration finished.
 		const isInitialLoad = navigation.type === "enter"
-		const changedSection = navigation.from?.url.pathname.split("/")[1] !== navigation.to?.url.pathname.split("/")[1]
+		const changedSection = navigation.from?.url?.pathname.split("/")[1] !== navigation.to?.url?.pathname.split("/")[1]
 		if (!isInitialLoad && changedSection) {
 			resetStores(pokemonFilter, pokemonSorter)()
 			resetStores(movesFilter, movesSorter)()
@@ -173,6 +175,9 @@
 	} ]
 </script>
 
+{#if isGameShell}
+	{@render children?.()}
+{:else}
 <div class="page">
 	<SkipLinks content={hasContent} search={hasSearch} />
 	<header>
@@ -192,6 +197,7 @@
 	<SiteFooter {currentVersion} versionHighlight={currentHighlight} />
 	<ErrorDialog />
 </div>
+{/if}
 
 <style>
 	.page {
