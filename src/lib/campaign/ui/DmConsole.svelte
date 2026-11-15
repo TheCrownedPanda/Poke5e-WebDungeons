@@ -7,15 +7,17 @@
 	import { DEFAULT_SETTINGS } from "../types"
 	import type { PokemonRow } from "../repo"
 	import SettingsForm from "./SettingsForm.svelte"
+	import { NATURES_2024 } from "../rules"
 	import EncounterGenerator from "./EncounterGenerator.svelte"
 	import NpcTrainerGenerator from "./NpcTrainerGenerator.svelte"
 	import SavedEncounters from "./SavedEncounters.svelte"
 	import { encounterState, type GeneratorConfig } from "../encounters.svelte"
 	import { battle } from "../battle.svelte"
 	import BattleScreen from "./BattleScreen.svelte"
+	import FoundryImport from "./FoundryImport.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
 
-	let tab = $state<"campaign" | "encounters">("campaign")
+	let tab = $state<"campaign" | "encounters" | "import">("campaign")
 	let genConfig = $state<GeneratorConfig | null>(null)
 	let genKey = $state(0)
 	$effect(() => {
@@ -95,7 +97,17 @@
 <div class="tabs-bar" role="tablist" aria-label="Console sections">
 	<button role="tab" class="px" aria-selected={tab === "campaign"} onclick={() => tab = "campaign"}>Campaign</button>
 	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
+	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Import</button>
 </div>
+
+{#if tab === "import"}
+<div class="console">
+	<section class="panel battle-col">
+		<h2 class="panel-title">Import from Foundry</h2>
+		<FoundryImport />
+	</section>
+</div>
+{:else}
 
 {#if tab === "encounters"}
 {#if battle.view}
@@ -180,7 +192,11 @@
 								<td><img class="sprite" src={spriteOf(game.species(p.species_id), p.shiny)} alt="" width="40" height="40" /></td>
 								<td>
 									<input class="txt" value={p.nickname ?? ""} placeholder={speciesName(p.species_id)} onchange={(e) => editPokemon(p, { nickname: e.currentTarget.value.trim() || null })} />
-									<small class="muted">{speciesName(p.species_id)}{p.shiny ? " ★" : ""} · {p.nature}</small>
+									<small class="muted">{speciesName(p.species_id)}{p.shiny ? " ★" : ""} ·
+										<select class="nature" value={p.nature} onchange={(e) => editPokemon(p, { nature: e.currentTarget.value })} aria-label="Nature">
+											{#each NATURES_2024 as n (n)}<option value={n}>{n}</option>{/each}
+										</select>
+									</small>
 								</td>
 								<td class="muted">{p.location === "party" ? "Party" : (trainer.box_names[p.box] ?? `Box ${p.box + 1}`)}</td>
 								<td><input class="n2" type="number" min="1" max="20" value={p.level} onchange={(e) => editPokemon(p, { level: num(e) })} /></td>
@@ -253,6 +269,8 @@
 </div>
 
 {/if}
+{/if}
+
 <style>
 	.tabs-bar { display: flex; gap: 0; padding: 12px 16px 0; max-width: 1500px; width: 100%; margin: 0 auto; }
 	.tabs-bar button { all: unset; cursor: pointer; font-size: 11px; padding: 10px 16px; color: var(--g-muted); border-bottom: 3px solid transparent; }
@@ -307,6 +325,7 @@
 	.party { white-space: nowrap; }
 	.party img { width: 32px; height: 32px; }
 	td small { display: block; font-size: 12px; }
+	select.nature { min-height: 24px; padding: 0 4px; font-size: 12px; margin-top: 2px; }
 	.muted { color: var(--g-muted); }
 	.center { text-align: center; padding: 16px; }
 	.small { min-height: 30px; padding: 4px 8px; font-size: 9px; }

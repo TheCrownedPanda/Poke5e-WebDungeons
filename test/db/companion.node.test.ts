@@ -2,6 +2,9 @@
 // Runs against the local Supabase (pnpm supabase start). Uses real sign-ups and sign-ins through the public API.
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import fs from "node:fs"
+import path from "node:path"
+import { planImport, type FoundryExport } from "../../src/lib/campaign/foundry/importer"
 
 const URL = "http://127.0.0.1:54321"
 const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
@@ -668,5 +671,60 @@ describe("battles (phase 7) and owner requests", () => {
 		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["seed-bomb"] })).error?.message).toMatch(/can't learn seed-bomb/)
 		expect((await ash.rpc("set_moves", { _pokemon: id, _moves: ["tackle", "growl", "vine-whip", "razor-leaf", "leech-seed"] })).error?.message).toMatch(/at most 4/)
 		expect((await misty.rpc("set_moves", { _pokemon: id, _moves: ["tackle"] })).error).not.toBeNull()
+	})
+})
+
+describe("Foundry import (trimmed copy of the real export)", () => {
+	const root = path.resolve(__dirname, "../..")
+	const read = (p: string) => JSON.parse(fs.readFileSync(path.join(root, p), "utf8"))
+	const data = {
+		species: new Map(read("static/data/pokemon.json").items.map((x: { id: string }) => [x.id, x])),
+		moves: new Map(read("static/data/moves.json").moves.map((x: { id: string }) => [x.id, x])),
+		items: new Map(read("static/data/items.json").items.map((x: { id: string }) => [x.id, x])),
+		abilities: new Map(read("static/data/abilities.json").items.map((x: { id: string }) => [x.id, x])),
+		origins: read("static/data/origins.json").items,
+	}
+	const payload = () => {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const plan = planImport(read("test/fixtures/foundry-export.trimmed.json") as FoundryExport, data as any)
+		return plan.players.map((p) => ({
+			ownerId: dawnId,
+			trainer: p.trainer,
+			pokemon: p.pokemon.map((m) => ({ ...m, hpMax: m.hp.max, hpCurrent: m.hp.current })),
+		}))
+	}
+	let dawnId: string
+	beforeAll(async () => {
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		await signUp(`importee_${run}`, code)
+		const c = await signedIn(`importee_${run}`)
+		dawnId = (await c.auth.getUser()).data.user!.id
+	})
+
+	test("players cannot import", async () => {
+		expect((await ash.rpc("import_foundry", { _campaign: campaignId, _players: payload() })).error).not.toBeNull()
+	})
+
+	test("DM import creates the trainer, sheet, bag and Pokémon (party vs PC) for the chosen account", async () => {
+		const r = await dm.rpc("import_foundry", { _campaign: campaignId, _players: payload() })
+		expect(r.error).toBeNull()
+		expect(r.data).toMatchObject({ created: 3 })
+		const t = (await service.from("campaign_trainers").select("*").eq("campaign_id", campaignId).eq("source_ref", `foundry:${read("test/fixtures/foundry-export.trimmed.json").actors.find((a: { type: string }) => a.type === "character")._id}`).single()).data!
+		expect(t).toMatchObject({ name: "Aegis", owner_id: dawnId, level: 3, money: 3830 })
+		expect(t.sheet.path).toBe("Ace Trainer")
+		const bag = (await service.from("campaign_inventory").select("item_id, quantity").eq("trainer_id", t.id)).data!
+		expect(bag).toEqual(expect.arrayContaining([{ item_id: "poke-ball", quantity: 16 }]))
+		const mons = (await service.from("campaign_pokemon").select("species_id, location, nature, shiny").eq("trainer_id", t.id)).data!
+		expect(mons.find((m) => m.species_id === "sprigatito")).toMatchObject({ location: "party", nature: "Hardy", shiny: true })
+		expect(mons.find((m) => m.species_id === "galarian-zigzagoon")?.location).toBe("box")
+		expect(t.pokedex.caught).toEqual(expect.arrayContaining(["sprigatito", "galarian-zigzagoon"]))
+	})
+
+	test("re-running updates in place (no duplicates)", async () => {
+		await dm.rpc("import_foundry", { _campaign: campaignId, _players: payload() })
+		const r = await dm.rpc("import_foundry", { _campaign: campaignId, _players: payload() })
+		expect(r.data).toMatchObject({ created: 0, updated: 3 })
+		expect((await service.from("campaign_trainers").select("id").eq("campaign_id", campaignId).like("source_ref", "foundry:%")).data).toHaveLength(1)
+		expect((await service.from("campaign_pokemon").select("id").eq("campaign_id", campaignId).like("source_ref", "foundry:%")).data).toHaveLength(2)
 	})
 })

@@ -1,0 +1,1646 @@
+{
+ "exportedAt": "2026-11-15T05:49:58.915Z",
+ "source": "world-folder",
+ "world": {
+  "id": "poke5e",
+  "title": "Poke5e",
+  "system": "dnd5e",
+  "coreVersion": "14.368"
+ },
+ "users": [
+  {
+   "id": "dksEeFY3RSpiKb3Z",
+   "name": "Andrew",
+   "character": "20Uzy4bJ2N3eg3mX",
+   "role": 1
+  }
+ ],
+ "actors": [
+  {
+   "_id": "20Uzy4bJ2N3eg3mX",
+   "name": "Aegis",
+   "type": "character",
+   "img": "assets/Trainer%20sprites/Trainer%20Brenon.png",
+   "sort": 100000,
+   "ownership": {
+    "default": 0,
+    "oV6fS5PXyMswvVu3": 3,
+    "dksEeFY3RSpiKb3Z": 3
+   },
+   "ownedBy": [
+    "dksEeFY3RSpiKb3Z"
+   ],
+   "flags": {
+    "dnd5e": {
+     "showTokenPortrait": true
+    }
+   },
+   "prototypeToken": {
+    "name": "Aegis"
+   },
+   "system": {
+    "abilities": {
+     "str": {
+      "value": 12,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "dex": {
+      "value": 10,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "con": {
+      "value": 10,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "int": {
+      "value": 10,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "wis": {
+      "value": 10,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "cha": {
+      "value": 14,
+      "proficient": 0,
+      "max": null,
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     }
+    },
+    "attributes": {
+     "hp": {
+      "max": null,
+      "temp": null,
+      "tempmax": 0,
+      "value": 15,
+      "bonuses": {}
+     },
+     "ac": {
+      "calcs": [
+       "unarmored",
+       "armored"
+      ],
+      "flat": null,
+      "formulas": [],
+      "override": null
+     },
+     "movement": {
+      "speeds": {},
+      "units": null,
+      "hover": false,
+      "ignoredDifficultTerrain": []
+     }
+    },
+    "details": {
+     "xp": {
+      "value": 0
+     },
+     "gender": "",
+     "age": ""
+    },
+    "currency": {
+     "gp": 3830
+    },
+    "skills": {
+     "acr": {
+      "ability": "dex",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "ani": {
+      "ability": "wis",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "arc": {
+      "ability": "int",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "ath": {
+      "ability": "str",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "dec": {
+      "ability": "cha",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "his": {
+      "ability": "int",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "ins": {
+      "ability": "wis",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "itm": {
+      "ability": "cha",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "inv": {
+      "ability": "int",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "med": {
+      "ability": "wis",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "nat": {
+      "ability": "int",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "prc": {
+      "ability": "wis",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "prf": {
+      "ability": "cha",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "per": {
+      "ability": "cha",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 1
+     },
+     "rel": {
+      "ability": "int",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "slt": {
+      "ability": "dex",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "ste": {
+      "ability": "dex",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     },
+     "sur": {
+      "ability": "wis",
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "bonuses": {
+       "passive": ""
+      },
+      "value": 0
+     }
+    }
+   },
+   "items": [
+    {
+     "_id": "1EepNzXJCBGjxDwv",
+     "name": "Pokéball",
+     "type": "consumable",
+     "system": {
+      "quantity": 16,
+      "uses": {
+       "max": "1",
+       "autoDestroy": true,
+       "spent": 0,
+       "recovery": []
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "9ik1dsxgOkXSqthO",
+     "name": "Trainer Path",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "max": "",
+       "spent": 0,
+       "recovery": []
+      }
+     }
+    },
+    {
+     "_id": "IGQy58m2MdfhLUgt",
+     "name": "Potion",
+     "type": "consumable",
+     "system": {
+      "quantity": 5,
+      "uses": {
+       "max": "1",
+       "autoDestroy": true,
+       "spent": 0,
+       "recovery": []
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "OBj2yuLlioebaEYP",
+     "name": "Ace Trainer",
+     "type": "subclass",
+     "system": {}
+    },
+    {
+     "_id": "gVmof8y0PTJPoUOE",
+     "name": "Trainer '24",
+     "type": "class",
+     "system": {
+      "levels": 3
+     }
+    },
+    {
+     "_id": "ppvkfkyXrWvYuVPa",
+     "name": "Kantoan",
+     "type": "race",
+     "system": {}
+    },
+    {
+     "_id": "rD3PFwMdESJb6ljI",
+     "name": "Premier Ball",
+     "type": "consumable",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "1",
+       "autoDestroy": true,
+       "spent": 0,
+       "recovery": []
+      },
+      "equipped": false
+     }
+    }
+   ],
+   "folder": "vt0h0zsGdK4ySctc"
+  },
+  {
+   "_id": "Ko8DeHvm4hJjSdCs",
+   "name": "Zigzagoon (Galar)",
+   "type": "npc",
+   "img": "https://raw.githubusercontent.com/MissingGlitch/pokemon-images/refs/heads/main/pokemon/zigzagoon-galar.png",
+   "sort": 300000,
+   "ownership": {
+    "default": 0,
+    "z5JUqfP8a7u9mrrO": 3,
+    "dksEeFY3RSpiKb3Z": 3
+   },
+   "ownedBy": [
+    "dksEeFY3RSpiKb3Z"
+   ],
+   "flags": {},
+   "prototypeToken": {
+    "name": "Zigzagoon (Galar)"
+   },
+   "system": {
+    "abilities": {
+     "str": {
+      "value": 10,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "dex": {
+      "value": 14,
+      "max": 30,
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "proficient": 1,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "con": {
+      "value": 10,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "int": {
+      "value": 6,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "wis": {
+      "value": 10,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "cha": {
+      "value": 10,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     }
+    },
+    "attributes": {
+     "hp": {
+      "formula": "d6",
+      "value": 16,
+      "max": 10,
+      "temp": 0,
+      "tempmax": 0
+     },
+     "ac": {
+      "flat": 12,
+      "calcs": [
+       "natural"
+      ],
+      "formulas": [],
+      "override": null
+     },
+     "movement": {
+      "units": "ft",
+      "hover": false,
+      "speeds": {
+       "walk": "30",
+       "climb": "35"
+      },
+      "ignoredDifficultTerrain": []
+     }
+    },
+    "details": {
+     "cr": 0.25
+    },
+    "currency": {
+     "gp": 0
+    },
+    "skills": {
+     "acr": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ani": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "arc": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ath": {
+      "ability": "str",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "dec": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "his": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ins": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "inv": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "itm": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "med": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "nat": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "per": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "prc": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "prf": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "rel": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "slt": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 1
+     },
+     "ste": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "sur": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     }
+    }
+   },
+   "items": [
+    {
+     "_id": "0ImTngm94sacmzTJ",
+     "name": "Dark Type",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "spent": 0,
+       "recovery": [],
+       "max": ""
+      }
+     }
+    },
+    {
+     "_id": "53VnJUr12moqMJim",
+     "name": "Struggle",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "0",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "N69xvfFaRvN0elRh",
+     "name": "Tackle",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "20",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "QbXneKqpT3HXlmXG",
+     "name": "Pickup",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "max": "",
+       "spent": 0,
+       "recovery": []
+      }
+     }
+    },
+    {
+     "_id": "bTlPH8T67LGVEFKp",
+     "name": "Normal Type",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "spent": 0,
+       "recovery": [],
+       "max": ""
+      }
+     }
+    },
+    {
+     "_id": "cvNt0uT1qCamZ0G9",
+     "name": "Zigzagoon (Galar) Level",
+     "type": "class",
+     "system": {
+      "levels": 1
+     }
+    },
+    {
+     "_id": "qM1tKYrZrUQ5m9TK",
+     "name": "Leer",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "15",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    }
+   ],
+   "folder": "Aj6rRLsQni2Tb860"
+  },
+  {
+   "_id": "oqLzUmkBir5C8Ipy",
+   "name": "Sprigatito",
+   "type": "npc",
+   "img": "https://poke5e.app/assets/pokemon/sprigatito/main-shiny.png",
+   "sort": 400000,
+   "ownership": {
+    "default": 0,
+    "z5JUqfP8a7u9mrrO": 3,
+    "dksEeFY3RSpiKb3Z": 3
+   },
+   "ownedBy": [
+    "dksEeFY3RSpiKb3Z"
+   ],
+   "flags": {
+    "pokemon5e-encounters": {
+     "encounter": {
+      "speciesId": "sprigatito",
+      "level": 3,
+      "shiny": true
+     }
+    }
+   },
+   "prototypeToken": {
+    "name": "Sprigatito"
+   },
+   "system": {
+    "abilities": {
+     "str": {
+      "value": 13,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "dex": {
+      "value": 15,
+      "max": 30,
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "proficient": 1,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "con": {
+      "value": 13,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "int": {
+      "value": 6,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "wis": {
+      "value": 10,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     },
+     "cha": {
+      "value": 11,
+      "max": 30,
+      "proficient": 0,
+      "check": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "save": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      },
+      "attack": {
+       "roll": {
+        "min": null,
+        "max": null,
+        "mode": 0
+       }
+      }
+     }
+    },
+    "attributes": {
+     "hp": {
+      "formula": "d6",
+      "value": 27,
+      "max": 10,
+      "temp": 0,
+      "tempmax": 0
+     },
+     "ac": {
+      "flat": 13,
+      "calcs": [
+       "natural"
+      ],
+      "formulas": [],
+      "override": null
+     },
+     "movement": {
+      "units": "ft",
+      "hover": false,
+      "speeds": {
+       "walk": "30"
+      },
+      "ignoredDifficultTerrain": []
+     }
+    },
+    "details": {
+     "cr": 0.5
+    },
+    "currency": {
+     "gp": 0
+    },
+    "skills": {
+     "acr": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 1
+     },
+     "ani": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "arc": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ath": {
+      "ability": "str",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "dec": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "his": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ins": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "inv": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "itm": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "med": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "nat": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 1
+     },
+     "per": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "prc": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "prf": {
+      "ability": "cha",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "rel": {
+      "ability": "int",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "slt": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "ste": {
+      "ability": "dex",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     },
+     "sur": {
+      "ability": "wis",
+      "bonuses": {
+       "passive": ""
+      },
+      "roll": {
+       "min": null,
+       "max": null,
+       "mode": 0
+      },
+      "value": 0
+     }
+    }
+   },
+   "items": [
+    {
+     "_id": "2AvSLcSmxWltgXLr",
+     "name": "Grass Type",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "spent": 0,
+       "recovery": [],
+       "max": ""
+      }
+     }
+    },
+    {
+     "_id": "2WgkcF4yLi5AAyaM",
+     "name": "Bite",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "15",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "53VnJUr12moqMJim",
+     "name": "Struggle",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "0",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "B2neTDO9bSURvUgU",
+     "name": "Leafage",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "20",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "VJuG1bFwDX3GBNTg",
+     "name": "Overgrow",
+     "type": "feat",
+     "system": {
+      "uses": {
+       "max": "",
+       "spent": 0,
+       "recovery": []
+      }
+     }
+    },
+    {
+     "_id": "hUG2HbnZ2mXFpQwW",
+     "name": "Sprigatito Level",
+     "type": "class",
+     "system": {
+      "levels": 3
+     }
+    },
+    {
+     "_id": "iQpaxEjbZBj0F5PE",
+     "name": "Hone Claws",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "10",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    },
+    {
+     "_id": "j3LulqnMes5bENit",
+     "name": "Scratch",
+     "type": "weapon",
+     "system": {
+      "quantity": 1,
+      "uses": {
+       "max": "20",
+       "recovery": [
+        {
+         "period": "lr",
+         "type": "recoverAll"
+        }
+       ],
+       "spent": 0
+      },
+      "equipped": false
+     }
+    }
+   ],
+   "folder": "vt0h0zsGdK4ySctc"
+  }
+ ],
+ "folders": [
+  {
+   "id": "Aj6rRLsQni2Tb860",
+   "name": "PC",
+   "folder": null
+  },
+  {
+   "id": "vt0h0zsGdK4ySctc",
+   "name": "Aegis",
+   "folder": null
+  }
+ ]
+}
