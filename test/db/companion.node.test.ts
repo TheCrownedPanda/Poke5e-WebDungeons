@@ -481,3 +481,47 @@ describe("level up (phase 5, 2024 rules)", () => {
 		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
 	})
 })
+
+describe("encounters (phase 6)", () => {
+	const wild = (overrides: Record<string, unknown> = {}) => ({
+		species_id: "pidgey", level: 3, hp_max: 15, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 },
+		nature: "Calm", ability_id: "keen-eye", moves: [{ moveId: "tackle", ppUsed: 0 }], shiny: false, ...overrides,
+	})
+
+	test("DM creates a draft with wild Pokémon; players only see it once launched and only if taking part", async () => {
+		const { data: id, error } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { title: "Route 1", biome: "field", participants: [ashTrainer] }, _pokemon: [wild(), wild({ shiny: true })] })
+		expect(error).toBeNull()
+		const mons = (await dm.from("campaign_pokemon").select("trainer_id, location, encounter_id, shiny").eq("encounter_id", id)).data!
+		expect(mons).toHaveLength(2)
+		expect(mons.every((m) => m.trainer_id === null && m.location === "none")).toBe(true)
+		expect((await ash.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(0) // draft: hidden
+		await dm.from("campaign_encounters").update({ status: "active" }).eq("id", id)
+		expect((await ash.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(1)
+		expect((await misty.from("campaign_encounters").select("id").eq("id", id)).data).toHaveLength(0) // not a participant
+		expect((await ash.from("campaign_pokemon").select("id").eq("encounter_id", id)).data).toHaveLength(0) // wild stats stay hidden
+	})
+
+	test("players can't create or change encounters", async () => {
+		expect((await ash.rpc("create_encounter", { _campaign: campaignId, _encounter: {}, _pokemon: [] })).error).not.toBeNull()
+		const { data: e } = await dm.from("campaign_encounters").select("id").eq("campaign_id", campaignId).limit(1).single()
+		expect((await ash.from("campaign_encounters").update({ prize_money: 99999 }).eq("id", e!.id).select()).data ?? []).toHaveLength(0)
+	})
+
+	test("NPC trainer battle: team on the NPC trainer's party, with prize money", async () => {
+		const npc = (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, name: "Hiker Dave" }).select("id").single()).data!.id
+		const { data: id } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { kind: "trainer", title: "Hiker", npc_trainer_id: npc, prize_money: 1200 }, _pokemon: [wild({ trainer_id: npc }), wild({ trainer_id: npc })] })
+		const mons = (await dm.from("campaign_pokemon").select("trainer_id, location").eq("encounter_id", id)).data!
+		expect(mons.every((m) => m.trainer_id === npc && m.location === "party")).toBe(true)
+		expect((await dm.from("campaign_encounters").select("prize_money").eq("id", id).single()).data?.prize_money).toBe(1200)
+	})
+
+	test("clean up removes unowned generated Pokémon not in a draft or live encounter", async () => {
+		const { data: keep } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { title: "Keep" }, _pokemon: [wild()] })
+		const { data: done } = await dm.rpc("create_encounter", { _campaign: campaignId, _encounter: { title: "Done", status: "ended" }, _pokemon: [wild(), wild()] })
+		expect((await ash.rpc("cleanup_generated_pokemon", { _campaign: campaignId })).error).not.toBeNull()
+		const { data: n } = await dm.rpc("cleanup_generated_pokemon", { _campaign: campaignId })
+		expect(n).toBeGreaterThanOrEqual(2)
+		expect((await dm.from("campaign_pokemon").select("id").eq("encounter_id", done)).data).toHaveLength(0)
+		expect((await dm.from("campaign_pokemon").select("id").eq("encounter_id", keep)).data).toHaveLength(1)
+	})
+})

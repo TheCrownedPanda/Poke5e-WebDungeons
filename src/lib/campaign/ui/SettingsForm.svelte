@@ -22,6 +22,7 @@
 			<option value="summary">Summary (party)</option><option value="full">Full sheets</option><option value="none">Nothing</option>
 		</select>
 	</label>
+	<label class="check"><input type="checkbox" bind:checked={settings.includeFakemon} /> <span>Include Fakémon in encounters</span></label>
 	<button class="btn red">Save settings</button>
 </form>
 
@@ -29,5 +30,7 @@
 	form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
 	label { display: flex; flex-direction: column; gap: 6px; }
 	label span { font-size: 7px; color: var(--g-muted); text-transform: uppercase; }
-	.btn { grid-column: 1 / -1; }
+	.btn, .check { grid-column: 1 / -1; }
+	.check { flex-direction: row; align-items: center; }
+	.check span { font-size: 13px; text-transform: none; color: var(--g-text); }
 </style>

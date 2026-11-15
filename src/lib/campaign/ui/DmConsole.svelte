@@ -7,6 +7,23 @@
 	import { DEFAULT_SETTINGS } from "../types"
 	import type { PokemonRow } from "../repo"
 	import SettingsForm from "./SettingsForm.svelte"
+	import EncounterGenerator from "./EncounterGenerator.svelte"
+	import NpcTrainerGenerator from "./NpcTrainerGenerator.svelte"
+	import SavedEncounters from "./SavedEncounters.svelte"
+	import { encounterState, type GeneratorConfig } from "../encounters.svelte"
+
+	let tab = $state<"campaign" | "encounters">("campaign")
+	let genConfig = $state<GeneratorConfig | null>(null)
+	let genKey = $state(0)
+	$effect(() => {
+		if (s.currentId) void encounterState.open(s.currentId)
+		return () => encounterState.close()
+	})
+	const rollTable = (config: GeneratorConfig) => {
+		genConfig = config
+		genKey++
+		document.querySelector(".encounter-gen")?.scrollIntoView({ behavior: "smooth" })
+	}
 
 	let selectedTrainer = $state<string | null>(null)
 	let checked = $state<string[]>([])
@@ -72,6 +89,27 @@
 	const tableLabel: Record<string, string> = { campaign_trainers: "Trainer", campaign_pokemon: "Pokémon", campaign_inventory: "Bag" }
 </script>
 
+<div class="tabs-bar" role="tablist" aria-label="Console sections">
+	<button role="tab" class="px" aria-selected={tab === "campaign"} onclick={() => tab = "campaign"}>Campaign</button>
+	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
+</div>
+
+{#if tab === "encounters"}
+<div class="console enc">
+	<section class="panel encounter-gen">
+		<h2 class="panel-title">Pokémon Encounter Generator</h2>
+		{#key genKey}<EncounterGenerator initial={genConfig} />{/key}
+	</section>
+	<section class="panel saved-col">
+		<h2 class="panel-title">Encounters</h2>
+		<SavedEncounters onroll={rollTable} />
+	</section>
+	<section class="panel npc-col">
+		<h2 class="panel-title">Trainer Generator</h2>
+		<NpcTrainerGenerator />
+	</section>
+</div>
+{:else}
 <div class="console">
 	{#if c.error}<p class="msg error">{c.error}</p>{/if}
 	{#if message}<p class="msg" class:error={!/saved|Awarded|Healed|Gave/.test(message)}>{message}</p>{/if}
@@ -201,7 +239,16 @@
 	</section>
 </div>
 
+{/if}
 <style>
+	.tabs-bar { display: flex; gap: 0; padding: 12px 16px 0; max-width: 1500px; width: 100%; margin: 0 auto; }
+	.tabs-bar button { all: unset; cursor: pointer; font-size: 11px; padding: 10px 16px; color: var(--g-muted); border-bottom: 3px solid transparent; }
+	.tabs-bar button[aria-selected="true"] { color: var(--g-text); border-bottom-color: var(--g-red); }
+	.tabs-bar button:focus-visible { outline: 2px solid var(--g-gold); }
+	.live { color: var(--g-mint); }
+	.enc .encounter-gen { grid-column: 1; grid-row: 1 / span 2; }
+	.enc .saved-col { grid-column: 2; }
+	.enc .npc-col { grid-column: 2; }
 	.console {
 		display: grid;
 		grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -220,7 +267,7 @@
 	.settings { grid-column: 2; }
 	@media (max-width: 1000px) {
 		.console { grid-template-columns: minmax(0, 1fr); padding: 12px; }
-		.trainers, .detail, .log, .settings { grid-column: 1; grid-row: auto; }
+		.trainers, .detail, .log, .settings, .enc .encounter-gen, .enc .saved-col, .enc .npc-col { grid-column: 1; grid-row: auto; }
 	}
 	.msg { grid-column: 1 / -1; margin: 0; padding: 8px 12px; border-radius: 4px; background: var(--g-mint); color: #0d2a1e; }
 	.msg.error { background: var(--g-red-dark); color: #fff; }

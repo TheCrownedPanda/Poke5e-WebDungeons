@@ -71,6 +71,8 @@ export type CampaignSettings = {
 	partySize: number,
 	boxSize: number,
 	shinyOdds: number,
+	/** Tools module setting "Include Fakémon" (off by default). */
+	includeFakemon: boolean,
 	edition: "2018" | "2024",
 }
 
@@ -78,5 +80,6 @@ export const DEFAULT_SETTINGS: CampaignSettings = {
 	partySize: 6,
 	boxSize: 30,
 	shinyOdds: 100,
+	includeFakemon: false,
 	edition: "2024",
 }
