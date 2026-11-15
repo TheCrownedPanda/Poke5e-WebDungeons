@@ -1,0 +1,238 @@
+// Phase 2 acceptance: a player cannot read or write another player's data, and cannot grant themselves anything.
+// Runs against the local Supabase (pnpm supabase start). Uses real sign-ups and sign-ins through the public API.
+import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+
+const URL = "http://127.0.0.1:54321"
+const ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+const SERVICE = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU"
+const PASSWORD = "pikachu-123"
+const run = Math.random().toString(36).slice(2, 8)
+const email = (u: string) => `${u}@players.local`
+
+const client = () => createClient(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
+const service = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } })
+
+async function signUp(username: string, invite_code?: string) {
+	const c = client()
+	const res = await c.auth.signUp({ email: email(username), password: PASSWORD, options: { data: { username, invite_code } } })
+	return { c, res }
+}
+
+async function signedIn(username: string): Promise<SupabaseClient> {
+	const c = client()
+	const { error } = await c.auth.signInWithPassword({ email: email(username), password: PASSWORD })
+	if (error) throw error
+	return c
+}
+
+/** A server admin for this run. Promotes a fresh account with the service role if the server is already set up. */
+async function ensureAdmin(username: string): Promise<SupabaseClient> {
+	const { data: needsSetup } = await client().rpc("needs_setup")
+	if (needsSetup) {
+		const { res } = await signUp(username)
+		if (res.error) throw res.error
+	} else {
+		const { data, error } = await service.auth.admin.createUser({ email: email(username), password: PASSWORD, email_confirm: true, user_metadata: { username, invite_code: await serviceInvite() } })
+		if (error) throw error
+		await service.from("profiles").update({ is_admin: true }).eq("user_id", data.user.id)
+	}
+	return signedIn(username)
+}
+
+/** Invite into a throwaway campaign, used only to let the test admin account exist on an already-set-up server. */
+async function serviceInvite(): Promise<string> {
+	const { data: anyUser } = await service.from("profiles").select("user_id").limit(1).single()
+	const { data: camp } = await service.from("campaigns").insert({ name: `scratch-${run}`, created_by: anyUser!.user_id }).select().single()
+	const { data: inv } = await service.from("campaign_invites").insert({ campaign_id: camp!.id, created_by: anyUser!.user_id }).select().single()
+	return inv!.code
+}
+
+let dm: SupabaseClient, ash: SupabaseClient, misty: SupabaseClient, outsider: SupabaseClient
+let campaignId: string
+let ashId: string, mistyId: string
+let ashTrainer: string, mistyTrainer: string
+let ashMon: string, mistyMon: string
+
+const pokemonRow = (trainerId: string, overrides: Record<string, unknown> = {}) => ({
+	campaign_id: campaignId, trainer_id: trainerId, species_id: "pikachu", level: 3, hp_max: 20, hp_current: 20,
+	attributes: { str: 9, dex: 15, con: 10, int: 6, wis: 10, cha: 12 }, nature: "Calm", ability_id: "static",
+	moves: [{ moveId: "thunder-shock", ppUsed: 0 }], location: "party", slot: 0, ...overrides,
+})
+
+beforeAll(async () => {
+	dm = await ensureAdmin(`dm_${run}`)
+	const { data: id, error } = await dm.rpc("create_campaign", { _name: `Kanto ${run}` })
+	if (error) throw error
+	campaignId = id
+
+	for (const name of ["ash", "misty"]) {
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		const { res } = await signUp(`${name}_${run}`, code)
+		if (res.error) throw res.error
+	}
+	ash = await signedIn(`ash_${run}`)
+	misty = await signedIn(`misty_${run}`)
+	ashId = (await ash.auth.getUser()).data.user!.id
+	mistyId = (await misty.auth.getUser()).data.user!.id
+
+	// An account in a different campaign
+	const { data: other } = await dm.rpc("create_campaign", { _name: `Johto ${run}` })
+	const { data: otherCode } = await dm.rpc("create_invite", { _campaign: other })
+	await signUp(`gary_${run}`, otherCode)
+	outsider = await signedIn(`gary_${run}`)
+
+	const t = await dm.from("campaign_trainers").insert([
+		{ campaign_id: campaignId, owner_id: ashId, name: "Ash", money: 500 },
+		{ campaign_id: campaignId, owner_id: mistyId, name: "Misty", money: 800 },
+	]).select()
+	if (t.error) throw t.error
+	ashTrainer = t.data.find((r) => r.name === "Ash")!.id
+	mistyTrainer = t.data.find((r) => r.name === "Misty")!.id
+
+	const p = await dm.from("campaign_pokemon").insert([pokemonRow(ashTrainer), pokemonRow(mistyTrainer, { species_id: "staryu" })]).select()
+	if (p.error) throw p.error
+	ashMon = p.data.find((r) => r.trainer_id === ashTrainer)!.id
+	mistyMon = p.data.find((r) => r.trainer_id === mistyTrainer)!.id
+}, 60_000)
+
+/** Removes every account and campaign this run created, so tests never take the real first-admin slot. */
+afterAll(async () => {
+	const { data: users } = await service.from("profiles").select("user_id").like("username", `%_${run}`)
+	const ids = (users ?? []).map((u) => u.user_id)
+	if (ids.length) await service.from("campaigns").delete().in("created_by", ids)
+	await service.from("campaigns").delete().eq("name", `scratch-${run}`)
+	for (const id of ids) await service.auth.admin.deleteUser(id)
+}, 60_000)
+
+describe("accounts", () => {
+	test("sign-up without an invite is rejected", async () => {
+		const { res } = await signUp(`nobody_${run}`)
+		expect(res.error).not.toBeNull()
+	})
+
+	test("an invite code works once", async () => {
+		const { data: code } = await dm.rpc("create_invite", { _campaign: campaignId })
+		expect((await signUp(`brock_${run}`, code)).res.error).toBeNull()
+		expect((await signUp(`brock2_${run}`, code)).res.error).not.toBeNull()
+	})
+
+	test("invited players are campaign members with the player role", async () => {
+		const { data } = await ash.from("campaign_members").select("user_id, role").eq("campaign_id", campaignId)
+		expect(data?.find((m) => m.user_id === ashId)?.role).toBe("player")
+	})
+
+	test("players cannot create campaigns or invites", async () => {
+		expect((await ash.rpc("create_campaign", { _name: "Mine" })).error).not.toBeNull()
+		expect((await ash.rpc("create_invite", { _campaign: campaignId })).error).not.toBeNull()
+		const direct = await ash.from("campaign_invites").insert({ campaign_id: campaignId, created_by: ashId })
+		expect(direct.error).not.toBeNull()
+	})
+
+	test("players cannot promote themselves", async () => {
+		await ash.from("profiles").update({ is_admin: true }).eq("user_id", ashId)
+		await ash.from("campaign_members").update({ role: "dm" }).eq("campaign_id", campaignId).eq("user_id", ashId)
+		const { data: prof } = await service.from("profiles").select("is_admin").eq("user_id", ashId).single()
+		const { data: mem } = await service.from("campaign_members").select("role").eq("campaign_id", campaignId).eq("user_id", ashId).single()
+		expect(prof?.is_admin).toBe(false)
+		expect(mem?.role).toBe("player")
+	})
+})
+
+describe("reading", () => {
+	test("a player reads their own trainer and Pokémon", async () => {
+		expect((await ash.from("campaign_trainers").select().eq("id", ashTrainer)).data).toHaveLength(1)
+		expect((await ash.from("campaign_pokemon").select().eq("id", ashMon)).data).toHaveLength(1)
+	})
+
+	test("a player cannot read another player's trainer or Pokémon", async () => {
+		expect((await ash.from("campaign_trainers").select().eq("id", mistyTrainer)).data).toHaveLength(0)
+		expect((await ash.from("campaign_pokemon").select().eq("id", mistyMon)).data).toHaveLength(0)
+	})
+
+	test("the DM reads everything in the campaign", async () => {
+		expect((await dm.from("campaign_trainers").select().eq("campaign_id", campaignId)).data!.length).toBeGreaterThanOrEqual(2)
+		expect((await dm.from("campaign_pokemon").select().eq("campaign_id", campaignId)).data!.length).toBeGreaterThanOrEqual(2)
+	})
+
+	test("someone from another campaign sees nothing", async () => {
+		expect((await outsider.from("campaigns").select().eq("id", campaignId)).data).toHaveLength(0)
+		expect((await outsider.from("campaign_trainers").select().eq("campaign_id", campaignId)).data).toHaveLength(0)
+		expect((await outsider.rpc("campaign_trainer_summaries", { _campaign: campaignId })).error).not.toBeNull()
+	})
+
+	test("friends menu: summary by default, full when the DM allows, nothing when off", async () => {
+		const summary = await ash.rpc("campaign_trainer_summaries", { _campaign: campaignId })
+		const mistyRow = summary.data.find((r: { trainer_id: string }) => r.trainer_id === mistyTrainer)
+		expect(mistyRow.party[0].speciesId).toBe("staryu")
+		expect(mistyRow.full_access).toBe(false)
+
+		const settings = (await dm.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		await dm.from("campaigns").update({ settings: { ...settings, playerVisibility: "full" } }).eq("id", campaignId)
+		expect((await ash.from("campaign_trainers").select().eq("id", mistyTrainer)).data).toHaveLength(1)
+		expect((await ash.from("campaign_pokemon").select().eq("id", mistyMon)).data).toHaveLength(1)
+
+		await dm.from("campaigns").update({ settings: { ...settings, playerVisibility: "none" } }).eq("id", campaignId)
+		const none = await ash.rpc("campaign_trainer_summaries", { _campaign: campaignId })
+		expect(none.data.map((r: { trainer_id: string }) => r.trainer_id)).toEqual([ashTrainer])
+
+		await dm.from("campaigns").update({ settings }).eq("id", campaignId)
+	})
+})
+
+describe("writing", () => {
+	test("a player edits their own Pokémon day to day", async () => {
+		const res = await ash.from("campaign_pokemon")
+			.update({ nickname: "Sparky", hp_current: 12, moves: [{ moveId: "thunder-shock", ppUsed: 2 }], status: ["paralyzed"] })
+			.eq("id", ashMon).select()
+		expect(res.error).toBeNull()
+		expect(res.data![0].nickname).toBe("Sparky")
+	})
+
+	test("a player cannot touch another player's Pokémon or trainer", async () => {
+		const p = await ash.from("campaign_pokemon").update({ nickname: "Mine now" }).eq("id", mistyMon).select()
+		expect(p.data ?? []).toHaveLength(0)
+		const t = await ash.from("campaign_trainers").update({ notes: "hi" }).eq("id", mistyTrainer).select()
+		expect(t.data ?? []).toHaveLength(0)
+		const del = await ash.from("campaign_pokemon").delete().eq("id", mistyMon).select()
+		expect(del.data ?? []).toHaveLength(0)
+		const { data } = await service.from("campaign_pokemon").select("nickname").eq("id", mistyMon).single()
+		expect(data?.nickname).toBeNull()
+	})
+
+	test("a player cannot grant themselves XP, money, levels or stats", async () => {
+		expect((await ash.from("campaign_trainers").update({ money: 999999 }).eq("id", ashTrainer)).error).not.toBeNull()
+		expect((await ash.from("campaign_trainers").update({ exp: 50000, level: 20 }).eq("id", ashTrainer)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ level: 20 }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ exp: 9999 }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ hp_max: 999, hp_current: 999 }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ species_id: "mewtwo" }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ shiny: true }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ moves: [{ moveId: "thunder", ppUsed: 0 }] }).eq("id", ashMon)).error).not.toBeNull()
+		expect((await ash.from("campaign_pokemon").update({ trainer_id: mistyTrainer }).eq("id", ashMon)).error).not.toBeNull()
+		const { data: t } = await service.from("campaign_trainers").select("money, exp, level").eq("id", ashTrainer).single()
+		expect(t).toEqual({ money: 500, exp: 0, level: 1 })
+	})
+
+	test("a player cannot create Pokémon, trainers or items", async () => {
+		expect((await ash.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { location: "box" }))).error).not.toBeNull()
+		expect((await ash.from("campaign_trainers").insert({ campaign_id: campaignId, owner_id: ashId, name: "Alt" })).error).not.toBeNull()
+		expect((await ash.from("campaign_inventory").insert({ trainer_id: ashTrainer, item_id: "master-ball", quantity: 99 })).error).not.toBeNull()
+	})
+
+	test("the DM can change anything", async () => {
+		const res = await dm.from("campaign_trainers").update({ money: 1500, exp: 300 }).eq("id", ashTrainer).select()
+		expect(res.data![0].money).toBe(1500)
+		expect((await dm.from("campaign_inventory").insert({ trainer_id: ashTrainer, item_id: "poke-ball", quantity: 5 })).error).toBeNull()
+		expect((await ash.from("campaign_inventory").select().eq("trainer_id", ashTrainer)).data).toHaveLength(1)
+	})
+
+	test("party size is enforced", async () => {
+		const extra = Array.from({ length: 5 }, (_v, i) => pokemonRow(ashTrainer, { slot: i + 1 }))
+		expect((await dm.from("campaign_pokemon").insert(extra)).error).toBeNull()
+		const seventh = await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { slot: 6 }))
+		expect(seventh.error?.message).toMatch(/Party is full/)
+		const boxed = await dm.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { location: "box" })).select().single()
+		expect((await ash.from("campaign_pokemon").update({ location: "party" }).eq("id", boxed.data!.id)).error?.message).toMatch(/Party is full/)
+	})
+})

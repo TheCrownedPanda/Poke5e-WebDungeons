@@ -8,13 +8,13 @@ import {
 } from "./rules"
 import { DEFAULT_SETTINGS, type CampaignSettings, type Encounter, type OwnedPokemon, type Trainer } from "./types"
 
-const STORAGE_KEY = "poke5e-table-companion:v1"
+const STORAGE_PREFIX = "poke5e-table-companion:v1"
 
 type Saved = { trainer: Trainer, encounter: Encounter | null, settings: CampaignSettings, log: string[] }
 
-function starterTrainer(data: GameData): Trainer {
+function starterTrainer(data: GameData, name: string): Trainer {
 	const t: Trainer = {
-		id: "local", name: "New Trainer", level: 1, exp: 0, money: 1000,
+		id: "local", name, level: 1, exp: 0, money: 1000,
 		party: [], boxes: [{ name: "Box 1", pokemon: [] }], pokemon: {},
 		inventory: [{ itemId: "poke-ball", quantity: 5 }, { itemId: "potion", quantity: 2 }],
 		pokedex: { seen: [], caught: [] },
@@ -32,13 +32,17 @@ class Game {
 	error = $state<string | null>(null)
 	toast = $state<string | null>(null)
 	private toastTimer: ReturnType<typeof setTimeout> | undefined
+	/** Save slot: one per account and campaign. */
+	private slot = $state<string | null>(null)
 
-	async init() {
-		if (this.data) return
+	async init(slot: string, trainerName = "New Trainer") {
+		if (this.slot === slot && this.trainer) return
+		this.slot = slot
+		this.trainer = null
 		try {
-			this.data = await loadGameData()
-			const saved = browser ? safeRead() : null
-			this.trainer = saved?.trainer ?? starterTrainer(this.data)
+			this.data ??= await loadGameData()
+			const saved = browser ? safeRead(this.key) : null
+			this.trainer = saved?.trainer ?? starterTrainer(this.data, trainerName)
 			this.encounter = saved?.encounter ?? null
 			this.settings = { ...DEFAULT_SETTINGS, ...saved?.settings }
 			this.log = saved?.log ?? []
@@ -48,10 +52,12 @@ class Game {
 		}
 	}
 
+	private get key() { return `${STORAGE_PREFIX}:${this.slot}` }
+
 	private persist() {
-		if (!browser || !this.trainer) return
+		if (!browser || !this.trainer || !this.slot) return
 		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify({
+			localStorage.setItem(this.key, JSON.stringify({
 				trainer: this.trainer, encounter: this.encounter, settings: this.settings, log: this.log.slice(-200),
 			} satisfies Saved))
 		} catch { /* storage full or blocked: state still lives in memory */ }
@@ -235,9 +241,9 @@ class Game {
 	}
 }
 
-function safeRead(): Saved | null {
+function safeRead(key: string): Saved | null {
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY)
+		const raw = localStorage.getItem(key)
 		return raw ? JSON.parse(raw) as Saved : null
 	} catch {
 		return null

@@ -10,6 +10,10 @@
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
 	import EncounterStage from "$lib/campaign/ui/EncounterStage.svelte"
 	import TrainerHome from "$lib/campaign/ui/TrainerHome.svelte"
+	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
+	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
+	import CampaignPanel from "$lib/campaign/ui/CampaignPanel.svelte"
+	import { sessionState as s } from "$lib/campaign/session.svelte"
 	import type { OwnedPokemon } from "$lib/campaign/types"
 	import { Url } from "$lib/site/url"
 
@@ -20,8 +24,15 @@
 	let mobileView = $state<MobileView>("stage")
 	let selected = $state<string | null>(null)
 	let menuOpen = $state(false)
+	let campaignOpen = $state(false)
 
-	onMount(() => { game.init() })
+	onMount(() => { s.init() })
+	// Load the board for whichever account + campaign is active.
+	$effect(() => {
+		const uid = s.profile?.user_id
+		const cid = s.currentId
+		if (uid && cid) void game.init(`${uid}:${cid}`, s.profile?.display_name)
+	})
 
 	const select = (p: OwnedPokemon) => selected = p.id
 	const sideTabs: { id: SideTab, label: string }[] = [
@@ -43,8 +54,12 @@
 			<span class="px title">Table Companion</span>
 		</div>
 		<div class="status px">
-			{#if game.trainer}
-				<span class="pill">{game.trainer.name}</span>
+			{#if s.current}
+				<button class="pill campaign" onclick={() => campaignOpen = true} title="Campaign">
+					{s.current.campaigns.name}{#if s.isDm} <span class="dm">DM</span>{/if}
+				</button>
+			{/if}
+			{#if game.trainer && s.current}
 				<span class="pill gold">₽{game.trainer.money.toLocaleString()}</span>
 			{/if}
 		</div>
@@ -52,6 +67,8 @@
 			<button class="btn ghost" aria-expanded={menuOpen} aria-controls="game-menu" onclick={() => menuOpen = !menuOpen}>Menu</button>
 			{#if menuOpen}
 				<nav id="game-menu" class="menu panel">
+					{#if s.current}<button class="menu-item" onclick={() => { menuOpen = false; campaignOpen = true }}>Campaign &amp; players</button>{/if}
+					{#if s.session}<button class="menu-item" onclick={() => { menuOpen = false; s.signOut() }}>Sign out</button>{/if}
 					<a href={Url.pokemon()}>Pokédex reference</a>
 					<a href={Url.moves()}>Moves</a>
 					<a href={Url.items()}>Items</a>
@@ -62,7 +79,15 @@
 		</div>
 	</header>
 
-	{#if game.error}
+	{#if s.error}
+		<p class="fatal panel">{s.error}</p>
+	{:else if !s.ready}
+		<p class="loading px">Loading…</p>
+	{:else if !s.session}
+		<AuthScreen />
+	{:else if !s.current}
+		<CampaignGate />
+	{:else if game.error}
 		<p class="fatal panel">Couldn't load game data: {game.error}</p>
 	{:else if !game.trainer}
 		<p class="loading px">Loading…</p>
@@ -89,6 +114,10 @@
 			<button class:on={mobileView === "stage"} onclick={() => mobileView = "stage"}><span class="ico">{game.encounter ? "⚔" : "⌂"}</span><span class="px">{game.encounter ? "Battle" : "Home"}</span></button>
 			<button class:on={mobileView === "side"} onclick={() => mobileView = "side"}><span class="ico">▦</span><span class="px">PC · Bag</span></button>
 		</nav>
+	{/if}
+
+	{#if campaignOpen}
+		<CampaignPanel onclose={() => campaignOpen = false} />
 	{/if}
 
 	{#if selected}
@@ -126,8 +155,10 @@
 	.pill.gold { color: var(--g-gold); }
 	.menu-wrap { position: relative; }
 	.menu { position: absolute; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; min-width: 200px; padding: 6px; z-index: 20; }
-	.menu a { padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
-	.menu a:hover { background: var(--g-panel-3); }
+	.menu a, .menu-item { all: unset; cursor: pointer; padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
+	.menu a:hover, .menu-item:hover { background: var(--g-panel-3); }
+	.campaign { cursor: pointer; color: var(--g-text); font: inherit; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.campaign .dm { color: var(--g-red); margin-left: 6px; }
 
 	.board {
 		flex: 1;
