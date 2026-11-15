@@ -12,6 +12,7 @@
 	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
 	import { battle } from "$lib/campaign/battle.svelte"
 	import { maps } from "$lib/campaign/maps.svelte"
+	import { uiScale, UI_SCALES } from "$lib/campaign/uiScale.svelte"
 	import MapView from "$lib/campaign/ui/MapView.svelte"
 	import TrainerHome from "$lib/campaign/ui/TrainerHome.svelte"
 	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
@@ -36,7 +37,7 @@
 	let dmView = $state<"board" | "console">("board")
 	let mapOpen = $state(false)
 
-	onMount(() => { s.init() })
+	onMount(() => { s.init(); uiScale.init() })
 	// Live battles: everyone watches the campaign; players are taken straight into an encounter they are part of.
 	$effect(() => {
 		if (s.currentId) void battle.watch(s.currentId)
@@ -107,6 +108,10 @@
 			{#if menuOpen}
 				<nav id="game-menu" class="menu panel">
 					{#if s.current}<button class="menu-item" onclick={() => { menuOpen = false; campaignOpen = true }}>Campaign &amp; players</button>{/if}
+					<div class="menu-item scale" role="group" aria-label="Display size">
+						<span>Display size</span>
+						<span class="opts">{#each UI_SCALES as o (o.id)}<button class:on={uiScale.choice === o.id} aria-pressed={uiScale.choice === o.id} onclick={() => uiScale.set(o.id)}>{o.label}</button>{/each}</span>
+					</div>
 					{#if s.session}<button class="menu-item" onclick={() => { menuOpen = false; s.signOut() }}>Sign out</button>{/if}
 					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.rules.all(), title: "Rules" }) }}>Rules</button>
 					<button class="menu-item" onclick={() => { menuOpen = false; popup.open({ kind: "reference", path: Url.pokemon(), title: "Pokémon reference" }) }}>Pokémon reference</button>
@@ -207,6 +212,12 @@
 	.menu { position: absolute; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; min-width: 200px; padding: 6px; z-index: 20; }
 	.menu-item { all: unset; cursor: pointer; padding: 10px; color: var(--g-text); text-decoration: none; border-radius: 4px; }
 	.menu-item:hover { background: var(--g-panel-3); }
+	.menu-item.scale { cursor: default; display: flex; flex-direction: column; gap: 6px; }
+	.menu-item.scale:hover { background: none; }
+	.scale .opts { display: flex; border: 2px solid var(--g-edge); border-radius: 4px; overflow: hidden; }
+	.scale .opts button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 6px 4px; font-size: 12px; background: var(--g-panel-2); color: var(--g-muted); }
+	.scale .opts button.on { background: var(--g-red); color: #fff; }
+	.scale .opts button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
 	.campaign { cursor: pointer; color: var(--g-text); font: inherit; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.campaign .dm { color: var(--g-red); margin-left: 6px; }
 	.viewswitch { display: flex; flex: none; border: 2px solid var(--g-edge); border-radius: 4px; overflow: hidden; }
