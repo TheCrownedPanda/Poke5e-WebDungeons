@@ -44,7 +44,8 @@
 		<label class="row">
 			<span class="px">Viewing trainer</span>
 			<select value={game.trainer?.id} onchange={(e) => game.selectTrainer(e.currentTarget.value)}>
-				{#each game.trainers as t (t.id)}<option value={t.id}>{t.name} · {ownerName(t.owner_id)}</option>{/each}
+				<optgroup label="Players">{#each game.trainers.filter((t) => t.owner_id) as t (t.id)}<option value={t.id}>{t.name} · {ownerName(t.owner_id)}</option>{/each}</optgroup>
+				<optgroup label="NPCs">{#each game.trainers.filter((t) => !t.owner_id) as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
 			</select>
 		</label>
 

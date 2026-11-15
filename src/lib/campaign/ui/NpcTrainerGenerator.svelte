@@ -6,6 +6,7 @@
 	import { encounterState as es } from "../encounters.svelte"
 	import { repo } from "../repo"
 	import { spriteOf } from "../gameData"
+	import TrainerIconPicker from "./TrainerIconPicker.svelte"
 	import { buildNpcTeam, rollPrizeMoney, type NpcTeam } from "../tools/encounterBuild"
 	import { TYPES } from "../tools/generator"
 	import { friendlyError } from "../supabase"
@@ -30,8 +31,12 @@
 	$effect(() => { fetch("/assets/trainers/index.json").then((r) => r.json()).then((d) => catalog = d.sprites ?? []).catch(() => {}) })
 	const archetype = $derived(ARCHETYPES.find((a) => a.id === archetypeId))
 	const sprites = $derived(archetype ? archetypeSprites(archetype, catalog, specialty) : [])
-	const sprite = $derived(sprites.length ? sprites[spriteIdx % sprites.length] : null)
+	/** a sprite the DM searched for and picked overrides the archetype's suggestions */
+	let chosenSprite = $state<string | null>(null)
+	let searching = $state(false)
+	const sprite = $derived(chosenSprite ?? (sprites.length ? sprites[spriteIdx % sprites.length] : null))
 	const pickArchetype = () => {
+		chosenSprite = null
 		spriteIdx = Math.floor(Math.random() * 1000)
 		trainerClass = archetype?.id === "gym-leader" ? "Gym Leader" : archetype?.id === "elite-four" ? "Elite Four" : archetype?.label.split(" / ")[0] ?? ""
 		if (!archetype?.pickType) specialty = ""
@@ -82,10 +87,17 @@
 				<option value="custom">Custom</option>
 			</select>
 		</label>
-		{#if sprite}
-			<span class="who"><img src="/assets/trainers/{sprite}.png" alt="" width="80" height="80" /><button class="btn ghost xs" onclick={() => spriteIdx++}>↻ another look</button></span>
-		{/if}
+		<span class="who">
+			{#if sprite}<img src="/assets/trainers/{sprite}.png" alt={sprite} title={sprite} width="80" height="80" />{/if}
+			<span class="looks">
+				{#if sprites.length}<button class="btn ghost xs" onclick={() => { chosenSprite = null; spriteIdx++ }}>↻ another look</button>{/if}
+				<button class="btn ghost xs" aria-expanded={searching} onclick={() => searching = !searching}>🔍 Search sprites</button>
+			</span>
+		</span>
 	</div>
+	{#if searching}
+		<TrainerIconPicker value={sprite ?? ""} onpick={(id) => { chosenSprite = id; searching = false }} />
+	{/if}
 	<div class="grid">
 		<label>Name <input bind:value={name} placeholder={archetype ? `e.g. ${archetype.names[0]}` : "e.g. Joey"} /></label>
 		<label>Trainer type <input bind:value={trainerClass} placeholder="e.g. Youngster, Hiker, Gym Leader" /></label>
@@ -123,6 +135,7 @@
 </div>
 
 <style>
+	.looks { display: flex; flex-direction: column; gap: 4px; }
 	.npc { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 	.arch { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 	.arch label { flex: 1; min-width: 200px; }

@@ -236,7 +236,8 @@
 					<label>Trainer
 						<select bind:value={dmTrainerId}>
 							<option value="">Choose…</option>
-							{#each game.trainers as t (t.id)}<option value={t.id}>{t.name}{t.owner_id ? "" : " (NPC)"}</option>{/each}
+							<optgroup label="Players">{#each game.trainers.filter((t) => t.owner_id) as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
+							<optgroup label="NPCs">{#each game.trainers.filter((t) => !t.owner_id) as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
 						</select>
 					</label>
 				{/if}

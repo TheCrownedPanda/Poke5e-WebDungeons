@@ -55,7 +55,14 @@
 	})
 
 	let trainer = $derived(c.trainers.find((t) => t.id === selectedTrainer))
-	let allChecked = $derived(c.trainers.length > 0 && checked.length === c.trainers.length)
+	/** trainer list filter: players / NPCs / all, plus a name search */
+	let who = $state<"all" | "players" | "npcs">("all")
+	let findName = $state("")
+	let shownTrainers = $derived(c.trainers.filter((t) =>
+		(who === "all" || (who === "players") === !!t.owner_id)
+		&& (!findName.trim() || `${t.name} ${c.ownerName(t)}`.toLowerCase().includes(findName.trim().toLowerCase()))))
+	let filtered = $derived(who !== "all" || !!findName.trim())
+	let allChecked = $derived(shownTrainers.length > 0 && shownTrainers.every((t) => checked.includes(t.id)))
 	let itemList = $derived([...(game.data?.items.values() ?? [])].sort((a, b) => a.name.localeCompare(b.name)))
 	const itemName = (id: string) => game.data?.items.get(id)?.name ?? id
 	const speciesName = (id: string) => game.species(id)?.name ?? id
@@ -70,7 +77,7 @@
 		if (patch.hp_max != null && p.hp_current > patch.hp_max) patch.hp_current = patch.hp_max
 		report(await c.updatePokemon(p.id, patch))
 	}
-	const targets = () => checked.length ? checked : c.trainers.map((t) => t.id)
+	const targets = () => checked.length ? checked : shownTrainers.map((t) => t.id)
 	const award = async () => {
 		const n = targets().length
 		report(await c.award(targets(), { exp: bulkExp, money: bulkMoney, pokemonExp: bulkPokeExp }), `Awarded to ${n} trainer${n === 1 ? "" : "s"}.`)
@@ -185,7 +192,7 @@
 	<section class="panel trainers">
 		<h2 class="panel-title">Trainers <span>{c.trainers.length}</span></h2>
 		<div class="bulk">
-			<span class="px lbl">{checked.length ? `${checked.length} selected` : "All trainers"}</span>
+			<span class="px lbl">{checked.length ? `${checked.length} selected` : filtered ? `All shown (${shownTrainers.length})` : "All trainers"}</span>
 			<label>XP <input type="number" bind:value={bulkExp} /></label>
 			<label>₽ <input type="number" bind:value={bulkMoney} /></label>
 			<label>Party XP <input type="number" bind:value={bulkPokeExp} /></label>
@@ -205,16 +212,24 @@
 				{/if}
 			</div>
 		{/if}
+		<div class="filter">
+			<div class="seg" role="radiogroup" aria-label="Show trainers">
+				{#each [["all", "All"], ["players", "Players"], ["npcs", "NPCs"]] as const as [k, label] (k)}
+					<button role="radio" aria-checked={who === k} class:on={who === k} onclick={() => who = k}>{label} <small>{k === "all" ? c.trainers.length : c.trainers.filter((t) => (k === "players") === !!t.owner_id).length}</small></button>
+				{/each}
+			</div>
+			<input type="search" bind:value={findName} placeholder="Find a trainer…" aria-label="Find a trainer by name" />
+		</div>
 		<div class="table-wrap scroll">
 			<table>
 				<thead>
 					<tr>
-						<th><input type="checkbox" aria-label="Select all" checked={allChecked} onchange={() => checked = allChecked ? [] : c.trainers.map((t) => t.id)} /></th>
+						<th><input type="checkbox" aria-label="Select all" checked={allChecked} onchange={() => checked = allChecked ? checked.filter((id) => !shownTrainers.some((t) => t.id === id)) : [...new Set([...checked, ...shownTrainers.map((t) => t.id)])]} /></th>
 						<th>Trainer</th><th>Player</th><th>Party</th><th title="Party size (blank = campaign default)">Slots</th><th>Lv</th><th>XP</th><th>₽</th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each c.trainers as t (t.id)}
+					{#each shownTrainers as t (t.id)}
 						<tr class:sel={t.id === selectedTrainer} onclick={() => selectedTrainer = t.id}>
 							<td onclick={(e) => e.stopPropagation()}><input type="checkbox" aria-label="Select {t.name}" bind:group={checked} value={t.id} /></td>
 							<td><input class="txt" value={t.name} onchange={(e) => editTrainer(t.id, { name: e.currentTarget.value })} /></td>
@@ -369,6 +384,13 @@
 		min-height: 0;
 	}
 	.trainers, .detail { grid-column: 1; }
+	.filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 12px 8px; }
+	.filter input { flex: 1; min-width: 140px; min-height: 34px; }
+	.seg { display: flex; border: 2px solid var(--g-edge); border-radius: 6px; overflow: hidden; }
+	.seg button { all: unset; cursor: pointer; padding: 6px 12px; font-size: 13px; background: var(--g-panel-2); color: var(--g-muted); }
+	.seg button.on { background: var(--g-red); color: #fff; }
+	.seg button small { opacity: 0.75; }
+	.seg button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
 	.log { grid-column: 2; grid-row: 1 / span 2; max-height: 720px; display: flex; flex-direction: column; }
 	.settings { grid-column: 2; }
 	.trades-col { grid-column: 1 / -1; }
