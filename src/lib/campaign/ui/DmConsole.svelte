@@ -7,6 +7,7 @@
 	import { DEFAULT_SETTINGS } from "../types"
 	import type { PokemonRow } from "../repo"
 	import SettingsForm from "./SettingsForm.svelte"
+	import RegionTool from "./RegionTool.svelte"
 	import { trainerIcon } from "../trainerSheet"
 	import { campaignDb as db, friendlyError } from "../supabase"
 	import { NATURES_2024 } from "../rules"
@@ -23,7 +24,7 @@
 	import CustomSpeciesEditor from "./CustomSpeciesEditor.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
 
-	let tab = $state<"campaign" | "encounters" | "shop" | "species" | "import">("campaign")
+	let tab = $state<"campaign" | "encounters" | "shop" | "species" | "world" | "import">("campaign")
 	let genConfig = $state<GeneratorConfig | null>(null)
 	let genKey = $state(0)
 	$effect(() => {
@@ -150,10 +151,13 @@
 	<button role="tab" class="px" aria-selected={tab === "encounters"} onclick={() => tab = "encounters"}>Encounters{#if encounterState.encounters.some((e) => e.status === "active")} <span class="live">●</span>{/if}</button>
 	<button role="tab" class="px" aria-selected={tab === "shop"} onclick={() => tab = "shop"}>Shop &amp; Loot</button>
 	<button role="tab" class="px" aria-selected={tab === "species"} onclick={() => tab = "species"}>Species</button>
+	<button role="tab" class="px" aria-selected={tab === "world"} onclick={() => tab = "world"}>World</button>
 	<button role="tab" class="px" aria-selected={tab === "import"} onclick={() => tab = "import"}>Backup &amp; Import</button>
 </div>
 
-{#if tab === "shop"}
+{#if tab === "world"}
+	<RegionTool />
+{:else if tab === "shop"}
 <div class="console">
 	<section class="panel"><h2 class="panel-title">Shop</h2><ShopApp /></section>
 	<section class="panel"><h2 class="panel-title">Loot</h2><LootApp /></section>
