@@ -11,6 +11,7 @@
 	} from "../region/region"
 	import { drawRegion, drawTile } from "../region/render"
 	import { world } from "../world.svelte"
+	import { generateAreas } from "../region/area"
 
 	type Saved = { id: string, name: string, size: string, seed: string, width: number, height: number, updated_at: string }
 	type Tool = "look" | "paint" | "fill" | "move" | "add"
@@ -76,8 +77,11 @@
 		busy = false
 		if (r.error) { msg = friendlyError(r.error); return }
 		savedId = r.data.id as string
+		// every town and route gets its own walkable map, rebuilt from the region on each save
+		const areas = generateAreas(region)
+		const err = await world.saveAreas(savedId, areas)
 		dirty = false
-		msg = `Saved "${row.name}".`
+		msg = err ? `Saved "${row.name}", but the town / route maps failed: ${err}` : `Saved "${row.name}" with ${areas.length} town and route maps.`
 		await loadSaved()
 	}
 

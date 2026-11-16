@@ -1172,3 +1172,64 @@ describe("overworld (stage 3)", () => {
 		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
 	})
 })
+
+describe("overworld area maps", () => {
+	// region: 20×20 grass; home town square (8..11, 8..10); a route far off to the north-east along y = 3
+	const W = 20
+	const regionTiles = Array.from({ length: W * W }, (_v, i) => {
+		const x = i % W, y = Math.floor(i / W)
+		return x === 0 || y === 0 || x === W - 1 || y === W - 1 ? "F" : "G"
+	}).join("")
+	// town area 10×8: grass, exit on the right edge at (9,4) to the route; route area 10×8: tall grass row y = 2, exit left (0,4) back to town
+	const town = Array.from({ length: 80 }, (_v, i) => { const x = i % 10, y = Math.floor(i / 10); return (x === 0 || y === 0 || y === 7) ? "F" : x === 9 ? (y === 4 ? "P" : "F") : "R" }).join("")
+	const route = Array.from({ length: 80 }, (_v, i) => { const x = i % 10, y = Math.floor(i / 10); return (y === 0 || y === 7 || x === 9) ? "F" : x === 0 ? (y === 4 ? "P" : "F") : y === 2 ? "T" : "G" }).join("")
+	let regionId: string
+	const wildMon = { species_id: "pidgey", level: 3, hp_max: 15, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 }, nature: "Hardy", ability_id: "keen-eye", moves: [] }
+
+	beforeAll(async () => {
+		regionId = (await dm.from("campaign_regions").insert({ campaign_id: campaignId, name: "Area Isle", seed: "a", width: W, height: W, tiles: regionTiles,
+			meta: { towns: [{ id: "town-0", name: "Home", x: 8, y: 8, w: 4, h: 3, order: 0, gym: false, league: false }],
+				routes: [{ id: "route-1", name: "Route 1", from: "town-0", to: "town-0", path: [[16, 3], [17, 3], [18, 3]], biome: "field", minLevel: 2, maxLevel: 4 }] } }).select("id").single()).data!.id
+		expect((await misty.from("campaign_region_areas").insert({ region_id: regionId, zone_id: "x", campaign_id: campaignId, kind: "town", name: "x", width: 10, height: 8, tiles: town, spawn: { x: 4, y: 4 } })).error).not.toBeNull()
+		const ins = await dm.from("campaign_region_areas").insert([
+			{ region_id: regionId, zone_id: "town-0", campaign_id: campaignId, kind: "town", name: "Home", width: 10, height: 8, tiles: town,
+				exits: [{ x: 9, y: 4, to: "route-1", arrive: { x: 8, y: 4 } }], spawn: { x: 4, y: 4 }, wild: false },
+			{ region_id: regionId, zone_id: "route-1", campaign_id: campaignId, kind: "route", name: "Route 1", width: 10, height: 8, tiles: route,
+				exits: [{ x: 0, y: 4, to: "town-0", arrive: { x: 1, y: 4 } }], spawn: { x: 1, y: 4 }, wild: true },
+		])
+		expect(ins.error).toBeNull()
+		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10 })
+		await misty.rpc("world_enter", { _trainer: mistyTrainer })
+	})
+
+	test("enter a town's map from the region map; walk it tile by tile; no region steps while inside", async () => {
+		expect((await misty.rpc("world_enter_area", { _trainer: mistyTrainer, _area: "route-1" })).error?.message).toMatch(/not there/)
+		const p = (await misty.rpc("world_enter_area", { _trainer: mistyTrainer, _area: "town-0" })).data
+		expect(p).toMatchObject({ area_id: "town-0", ax: 4, ay: 4 })
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 11, _y: 10, _facing: "right" })).error?.message).toMatch(/Leave this area/)
+		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 6, _y: 4, _facing: "right" })).error?.message).toMatch(/One step/)
+		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 4, _y: 7, _facing: "down" })).error).not.toBeNull()
+		for (let x = 5; x <= 8; x++) expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: x, _y: 4, _facing: "right" })).error).toBeNull()
+	})
+
+	test("walk off an exit into the route (only from the exit); wild Pokémon only on its tall grass; back to town", async () => {
+		expect((await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "town-0" })).error?.message).toMatch(/way out/)
+		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 9, _y: 4, _facing: "right" })).data).toBe("P")
+		const p = (await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "route-1" })).data
+		expect(p).toMatchObject({ area_id: "route-1", ax: 1, ay: 4, x: 17, y: 3 }) // arrives by the exit back to town; region spot = middle of the route
+		const args = { _trainer: mistyTrainer, _pokemon: wildMon, _title: "Wild Pidgey · Route 1", _biome: "field" }
+		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/Nothing can jump out/)
+		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 3, _facing: "up" })
+		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 2, _facing: "up" })
+		const { data: id, error } = await misty.rpc("world_wild_encounter", args)
+		expect(error).toBeNull()
+		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
+		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 3, _facing: "down" })
+		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 4, _facing: "down" })
+		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 0, _y: 4, _facing: "left" })
+		expect((await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "town-0" })).data).toMatchObject({ area_id: "town-0", ax: 8, ay: 4 })
+		expect((await misty.rpc("world_leave_area", { _trainer: mistyTrainer })).error).toBeNull()
+		expect((await misty.from("campaign_world_positions").select("area_id").eq("trainer_id", mistyTrainer).single()).data!.area_id).toBeNull()
+		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
+	})
+})

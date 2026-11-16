@@ -1,12 +1,14 @@
 <script lang="ts">
-	// Overworld (stage 3): full-screen view of the DM's active region. Players walk their trainer (arrow keys / WASD,
-	// or the on-screen pad), see everyone else live, and can run into wild Pokémon in tall grass, caves and swamp.
-	// The DM sees everyone and can pan around freely.
+	// Overworld: full-screen view of the DM's active region (the overview) or, once inside, the generated map of the
+	// town / route you're in. Players walk their trainer (arrow keys / WASD, or the on-screen pad), see everyone else on
+	// the same map live, walk off a map's edge into the next town / route, and can run into wild Pokémon in tall grass,
+	// caves and swamp. The DM sees everyone, can look at any map, and pan around freely.
 	import { onMount } from "svelte"
 	import { game } from "../store.svelte"
 	import { world, type Facing } from "../world.svelte"
 	import { drawRegion } from "../region/render"
-	import { tileAt, TILE_NAMES, zoneAt } from "../region/region"
+	import { tileAt, TILE_NAMES, zoneAt, type Region } from "../region/region"
+	import type { AreaMap } from "../region/area"
 	import { trainerIcon } from "../trainerSheet"
 
 	let { onclose }: { onclose: () => void } = $props()
@@ -15,8 +17,9 @@
 	let zoom = $state(typeof window !== "undefined" && window.innerWidth < 760 ? 2 : 3)
 	let canvas = $state<HTMLCanvasElement>()
 	let box = $state<HTMLDivElement>()
-	let off: HTMLCanvasElement | null = null
-	let offFor: unknown = null
+	/** cached pictures of each map (region + areas), rebuilt when the map changes */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const pictures = new Map<string, { of: unknown, canvas: HTMLCanvasElement }>()
 	// plain caches used only while drawing (not shown state)
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const sprites = new Map<string, HTMLImageElement>()
@@ -30,12 +33,28 @@
 	let isDm = $derived(game.isDm)
 	/** the DM has no position of their own here */
 	let me = $derived(isDm ? null : world.me)
-	let here = $derived(world.region && me ? zoneAt(world.region, me.x, me.y) : null)
-	let hereTile = $derived(world.region && me ? tileAt(world.region, me.x, me.y) : null)
+	/** the DM picks which map to look at ("region" or a town / route id) */
+	let dmView = $state("region")
+	/** the map on screen: the player's own (region or the area they're in), or the DM's pick */
+	let viewKey = $derived(isDm ? (dmView === "region" || world.areas[dmView] ? dmView : "region") : me?.area_id && world.areas[me.area_id] ? me.area_id : "region")
+	let area = $derived<AreaMap | null>(viewKey === "region" ? null : world.areas[viewKey] ?? null)
+	let here = $derived(world.region && me && !area ? zoneAt(world.region, me.x, me.y) : null)
+	let hereTile = $derived(area && me ? area.tiles[(me.ay ?? 0) * area.width + (me.ax ?? 0)] as keyof typeof TILE_NAMES : world.region && me ? tileAt(world.region, me.x, me.y) : null)
+	/** on a route on the region map with a map to explore */
+	let canExplore = $derived(!isDm && !area && here?.kind === "route" && !!world.areas[here.route.id])
+	let areaRoute = $derived(area ? world.region?.routes.find((r) => r.id === area.zoneId) ?? null : null)
+	let viewLabels = $derived(world.region ? [{ id: "region", label: `🗺 ${world.region.name} (region map)` }, ...Object.values(world.areas).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true })).map((a) => ({ id: a.zoneId, label: `${a.kind === "town" ? "🏘" : "🌿"} ${a.name}` }))] : [])
 
 	onMount(() => {
 		// fresh positions when opened (and put the player on the map)
-		void world.reload().then(() => { if (!isDm && world.regionId && game.trainer) void world.enter() })
+		void world.reload().then(async () => {
+			if (isDm || !world.regionId || !game.trainer) return
+			await world.enter()
+			// standing in a town on the region map: start inside its map, like a game
+			const p = world.me, r = world.region
+			const z = p && r && !p.area_id ? zoneAt(r, p.x, p.y) : null
+			if (z?.kind === "town" && world.areas[z.town.id]) world.enterArea(z.town.id)
+		})
 		let frame = requestAnimationFrame(function loop() { draw(); frame = requestAnimationFrame(loop) })
 		const onResize = () => sizeCanvas()
 		window.addEventListener("resize", onResize)
@@ -61,31 +80,51 @@
 		return img.complete && img.naturalWidth ? img : null
 	}
 
+	/** a drawable map: the region itself, or an area as a region-shaped grid */
+	const mapFor = (key: string): Region | null => {
+		const r = world.region
+		if (!r) return null
+		if (key === "region") return r
+		const a = world.areas[key]
+		return a ? { name: a.name, seed: r.seed, size: r.size, width: a.width, height: a.height, tiles: a.tiles, towns: [], routes: [] } : null
+	}
+	/** where a trainer stands on the map being shown (null = on another map) */
+	const spotOn = (p: { area_id?: string | null, x: number, y: number, ax?: number, ay?: number }, key: string) =>
+		key === "region" ? (p.area_id ? null : { x: p.x, y: p.y }) : p.area_id === key ? { x: p.ax ?? 0, y: p.ay ?? 0 } : null
+
 	function draw() {
-		const r = world.region, c = canvas
+		const key = viewKey, c = canvas
+		const r = mapFor(key)
 		if (!r || !c) return
-		if (offFor !== r) { off = document.createElement("canvas"); drawRegion(off, r, TS); offFor = r }
+		const src = key === "region" ? world.region : world.areas[key]
+		let pic = pictures.get(key)
+		if (!pic || pic.of !== src) { const cv = document.createElement("canvas"); drawRegion(cv, r, TS); pic = { of: src, canvas: cv }; pictures.set(key, pic) }
+		const off = pic.canvas
 		const g = c.getContext("2d")!
 		const dpr = window.devicePixelRatio || 1
 		const t = TS * zoom * dpr / (TS) // screen px per map px
 		const tile = TS * t
-		// animate everyone towards their tile
-		for (const p of world.positions) {
-			const d = drawn.get(p.trainer_id)
-			if (!d || Math.abs(d.x - p.x) + Math.abs(d.y - p.y) > 3) drawn.set(p.trainer_id, { x: p.x, y: p.y })
-			else { d.x += (p.x - d.x) * 0.35; d.y += (p.y - d.y) * 0.35; if (Math.abs(d.x - p.x) < 0.02) d.x = p.x; if (Math.abs(d.y - p.y) < 0.02) d.y = p.y }
+		// who's on this map, animated towards their tile (a jump of more than a few tiles = a new map: no slide)
+		const here = world.positions.flatMap((p) => { const at = spotOn(p, key); return at ? [{ p, at }] : [] })
+		for (const { p, at } of here) {
+			const id = `${key}:${p.trainer_id}`
+			const d = drawn.get(id)
+			if (!d || Math.abs(d.x - at.x) + Math.abs(d.y - at.y) > 3) drawn.set(id, { ...at })
+			else { d.x += (at.x - d.x) * 0.35; d.y += (at.y - d.y) * 0.35; if (Math.abs(d.x - at.x) < 0.02) d.x = at.x; if (Math.abs(d.y - at.y) < 0.02) d.y = at.y }
 		}
 		// camera: centre on me (players) or the DM's pan position
-		const focus = !isDm && me ? drawn.get(me.trainer_id) ?? me : cam ?? (() => { const h = r.towns[0]; return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : { x: r.width / 2, y: r.height / 2 } })()
+		const mine = me ? here.find((h) => h.p.trainer_id === me!.trainer_id) : undefined
+		const home = key === "region" && world.region?.towns[0] ? { x: world.region.towns[0].x + world.region.towns[0].w / 2, y: world.region.towns[0].y + world.region.towns[0].h / 2 } : { x: r.width / 2, y: r.height / 2 }
+		const focus = !isDm && mine ? drawn.get(`${key}:${mine.p.trainer_id}`) ?? mine.at : cam ?? home
 		const ox = Math.round(c.width / 2 - (focus.x + 0.5) * tile), oy = Math.round(c.height / 2 - (focus.y + 0.5) * tile)
 		g.imageSmoothingEnabled = false
 		g.fillStyle = "#0c0e16"; g.fillRect(0, 0, c.width, c.height)
-		g.drawImage(off!, ox, oy, r.width * tile, r.height * tile)
+		g.drawImage(off, ox, oy, r.width * tile, r.height * tile)
 		// trainers: others first, me on top
-		const order = [...world.positions].sort((a, b) => (a.trainer_id === me?.trainer_id ? 1 : 0) - (b.trainer_id === me?.trainer_id ? 1 : 0) || a.y - b.y)
+		const order = [...here].sort((a, b) => (a.p.trainer_id === me?.trainer_id ? 1 : 0) - (b.p.trainer_id === me?.trainer_id ? 1 : 0) || a.at.y - b.at.y)
 		g.font = `${Math.round(10 * dpr)}px system-ui, sans-serif`; g.textAlign = "center"
-		for (const p of order) {
-			const d = drawn.get(p.trainer_id) ?? p
+		for (const { p, at } of order) {
+			const d = drawn.get(`${key}:${p.trainer_id}`) ?? at
 			const cx = ox + (d.x + 0.5) * tile, by = oy + (d.y + 1) * tile
 			const img = spriteOf(p.trainer_id)
 			const mine = p.trainer_id === me?.trainer_id
@@ -140,8 +179,9 @@
 
 	// ---- DM: drag to look around
 	function onDown(ev: PointerEvent) {
-		if (!isDm || !world.region) return
-		const r = world.region, h = r.towns[0]
+		const r = mapFor(viewKey)
+		if (!isDm || !r) return
+		const h = viewKey === "region" ? r.towns[0] : null
 		const c = cam ?? (h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : { x: r.width / 2, y: r.height / 2 })
 		dragging = { x: ev.clientX, y: ev.clientY, cx: c.x, cy: c.y }
 		canvas?.setPointerCapture(ev.pointerId)
@@ -152,7 +192,13 @@
 		cam = { x: dragging.cx - (ev.clientX - dragging.x) / tile, y: dragging.cy - (ev.clientY - dragging.y) / tile }
 	}
 	const onUp = () => { dragging = null }
-	const lookAt = (trainerId: string) => { const p = world.positions.find((x) => x.trainer_id === trainerId); if (p) cam = { x: p.x, y: p.y } }
+	const lookAt = (trainerId: string) => {
+		const p = world.positions.find((x) => x.trainer_id === trainerId)
+		if (!p) return
+		dmView = p.area_id && world.areas[p.area_id] ? p.area_id : "region"
+		cam = p.area_id ? { x: p.ax ?? 0, y: p.ay ?? 0 } : { x: p.x, y: p.y }
+	}
+	const whereIs = (p: { area_id?: string | null }) => p.area_id ? world.areas[p.area_id]?.name ?? "?" : "region map"
 
 	const biomeName = (id: string) => game.data?.biomes.find((b) => b.id === id)?.name ?? id
 	$effect(() => { void zoom; sizeCanvas() })
@@ -162,9 +208,18 @@
 
 <div class="world" role="dialog" aria-label="World map">
 	<header class="bar">
-		<b class="px title">{world.region?.name ?? "World"}</b>
-		{#if here}
+		<b class="px title">{area ? area.name : world.region?.name ?? "World"}</b>
+		{#if area && areaRoute}
+			<span class="where">{biomeName(areaRoute.biome)} · Lv {areaRoute.minLevel}–{areaRoute.maxLevel}{hereTile && hereTile !== "P" ? ` · ${TILE_NAMES[hereTile]}` : ""}</span>
+		{:else if here}
 			<span class="where">{here.kind === "town" ? here.town.name : `${here.route.name} · ${biomeName(here.route.biome)} · Lv ${here.route.minLevel}–${here.route.maxLevel}`}{hereTile && hereTile !== "R" && hereTile !== "P" ? ` · ${TILE_NAMES[hereTile]}` : ""}</span>
+		{/if}
+		{#if canExplore && here?.kind === "route"}<button class="btn gold sm" onclick={() => world.enterArea(here.route.id)}>Explore {here.route.name} ▶</button>{/if}
+		{#if !isDm && area}<button class="btn ghost sm" onclick={() => world.leaveArea()}>🗺 Region map</button>{/if}
+		{#if isDm && viewLabels.length > 1}
+			<select class="viewpick" bind:value={dmView} onchange={() => cam = null} aria-label="Map to look at">
+				{#each viewLabels as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
+			</select>
 		{/if}
 		<label class="zoom">Zoom <select bind:value={zoom}><option value={1}>1×</option><option value={2}>2×</option><option value={3}>3×</option><option value={4}>4×</option></select></label>
 		<button class="btn ghost sm" onclick={onclose} aria-label="Close the world map">✕</button>
@@ -188,7 +243,7 @@
 	{/if}
 	{#if isDm && world.positions.length}
 		<div class="who">
-			{#each world.positions as p (p.trainer_id)}<button class="btn ghost xs" onclick={() => lookAt(p.trainer_id)}>📍 {nameOf(p.trainer_id)} <small>({p.x}, {p.y})</small></button>{/each}
+			{#each world.positions as p (p.trainer_id)}<button class="btn ghost xs" onclick={() => lookAt(p.trainer_id)}>📍 {nameOf(p.trainer_id)} <small>({whereIs(p)})</small></button>{/each}
 		</div>
 	{/if}
 </div>
@@ -198,6 +253,7 @@
 	.bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #181c2c; border-bottom: 2px solid var(--g-edge); flex-wrap: wrap; }
 	.title { font-size: 11px; }
 	.where { font-size: 13px; color: var(--g-gold); }
+	.viewpick { max-width: 260px; }
 	.zoom { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 13px; }
 	.note { margin: 0; padding: 6px 12px; background: #f4f1e8; color: #22222a; font-size: 14px; }
 	.note.err { background: #5a1f1f; color: #ffd7d7; }
