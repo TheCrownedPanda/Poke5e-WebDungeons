@@ -13,7 +13,8 @@
 	const level = game.trainer?.level ?? 1
 	const next = level + 1
 	const row = TRAINER_LEVELS_2024.find((r) => r.level === next)
-	const start = readSheet(game.trainerRow?.sheet)
+	// a plain copy: the live trainer data is a reactive proxy, which structuredClone cannot copy (the dialog crashed on open)
+	const start = readSheet($state.snapshot(game.trainerRow?.sheet))
 	const asi = [4, 8, 12, 16].includes(next)
 
 	let sheet = $state<TrainerSheet>(structuredClone(start))

@@ -7,7 +7,7 @@ import { loadGameData } from "./gameData"
 import { withCustomSpecies } from "./tools/customSpecies"
 import { repo, type TrainerProgress, type TrainerRow } from "./repo"
 import { applyLevelUp, type LevelUpChoices } from "./levelup"
-import { friendlyError } from "./supabase"
+import { campaignDb, friendlyError } from "./supabase"
 import {
 	addCaughtPokemon, applyDamage, catchDc, filterPool, heal, movePokemon, pick, rollPokemon, type Location,
 } from "./rules"
@@ -319,6 +319,15 @@ class Game {
 			: `${name} grew to level ${r.pokemon.level}!`)
 		await this.refresh()
 		return null
+	}
+
+	/** While the DM's milestone switch is on: the level players may take their Pokémon to without EXP (null = EXP only).
+	 *  Read fresh, since the DM can flip the switch at any time. */
+	async pokemonMilestoneCap(): Promise<number | null> {
+		if (!this.ctx) return null
+		const { data } = await campaignDb.from("campaigns").select("settings").eq("id", this.ctx.campaignId).maybeSingle()
+		const st = (data?.settings ?? {}) as { trainerLeveling?: string, milestoneUnlocked?: boolean, pokemonMilestoneLevel?: number | null }
+		return st.trainerLeveling === "milestone" && st.milestoneUnlocked && st.pokemonMilestoneLevel ? Math.min(20, st.pokemonMilestoneLevel) : null
 	}
 
 	async trainerProgress(): Promise<TrainerProgress | null> {

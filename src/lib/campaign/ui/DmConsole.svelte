@@ -224,9 +224,14 @@
 				{#if settings.milestoneUnlocked}
 					<span>🔓 Players can level up to <b>Lv {settings.milestoneLevel ?? top}</b></span>
 					<button class="btn ghost" onclick={() => saveSettings({ ...settings, milestoneLevel: Math.min(20, (settings.milestoneLevel ?? top) + 1) })}>+1 level</button>
+					<label class="pkcap">Pokémon up to Lv
+						<input type="number" min="2" max="20" placeholder="EXP" value={settings.pokemonMilestoneLevel ?? ""} aria-label="Pokémon can level up to (blank = EXP only)"
+							onchange={(ev) => saveSettings({ ...settings, pokemonMilestoneLevel: ev.currentTarget.value === "" ? null : Math.max(2, Math.min(20, Number(ev.currentTarget.value))) })} />
+					</label>
+					{#if settings.pokemonMilestoneLevel}<button class="btn ghost" onclick={() => saveSettings({ ...settings, pokemonMilestoneLevel: Math.min(20, (settings.pokemonMilestoneLevel ?? 1) + 1) })}>+1 Pokémon level</button>{/if}
 					<button class="btn" onclick={() => saveSettings({ ...settings, milestoneUnlocked: false })}>🔒 Lock level-ups</button>
 				{:else}
-					<span>🔒 Trainer level-ups are locked (milestones)</span>
+					<span>🔒 Trainer and Pokémon level-ups are locked (milestones)</span>
 					<button class="btn gold" onclick={() => saveSettings({ ...settings, milestoneUnlocked: true, milestoneLevel: top })}>🔓 Unlock level-ups to Lv {top}</button>
 				{/if}
 			</div>
@@ -437,6 +442,8 @@
 	.lbl { font-size: 8px; color: var(--g-gold); margin-right: auto; }
 	.milestone { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 2px solid var(--g-edge); background: color-mix(in srgb, var(--g-gold) 10%, var(--g-panel)); }
 	.milestone span { margin-right: auto; }
+	.pkcap { display: flex; align-items: center; gap: 6px; }
+	.pkcap input { width: 64px; }
 
 	.table-wrap { overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; font-size: 14px; }

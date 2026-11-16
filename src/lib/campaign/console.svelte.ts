@@ -17,6 +17,8 @@ export type CampaignSettingsRow = {
 	/** milestone leveling: players may level their own trainer up to milestoneLevel while this is on */
 	milestoneUnlocked?: boolean,
 	milestoneLevel?: number | null,
+	/** …and their Pokémon up to this level without needing the EXP (null = Pokémon level by EXP only) */
+	pokemonMilestoneLevel?: number | null,
 	/** trades between players wait for the DM's approval */
 	tradeApproval?: boolean,
 }

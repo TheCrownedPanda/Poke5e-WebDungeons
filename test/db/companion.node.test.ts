@@ -448,6 +448,27 @@ describe("level up (phase 5, 2024 rules)", () => {
 		expect((await misty.rpc("level_up_pokemon", base)).error?.message).toMatch(/Not your/)
 	})
 
+	test("the DM's milestone switch also unlocks Pokémon level-ups (no EXP needed) up to the Pokémon cap", async () => {
+		const id = (await dm.from("campaign_pokemon").insert({ ...eeveeRow(), exp: 0 }).select("id").single()).data!.id
+		const before = (await service.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		const choices = espeonChoices(id)
+		// switch on, but no Pokémon cap set: still needs the EXP
+		await service.from("campaigns").update({ settings: { ...before, trainerLeveling: "milestone", milestoneUnlocked: true, milestoneLevel: 5 } }).eq("id", campaignId)
+		expect((await ash.rpc("level_up_pokemon", choices)).error?.message).toMatch(/Needs 30000 XP/)
+		// cap 7: level 8 is beyond it
+		await service.from("campaigns").update({ settings: { ...before, trainerLeveling: "milestone", milestoneUnlocked: true, milestoneLevel: 5, pokemonMilestoneLevel: 7 } }).eq("id", campaignId)
+		expect((await ash.rpc("level_up_pokemon", choices)).error?.message).toMatch(/Needs 30000 XP/)
+		// cap 8: allowed without EXP, every other rule still checked
+		await service.from("campaigns").update({ settings: { ...before, trainerLeveling: "milestone", milestoneUnlocked: true, milestoneLevel: 5, pokemonMilestoneLevel: 8 } }).eq("id", campaignId)
+		expect((await ash.rpc("level_up_pokemon", { ...choices, _hp_gain: 35 })).error?.message).toMatch(/HP gain/)
+		expect((await ash.rpc("level_up_pokemon", choices)).error).toBeNull()
+		// switch off again: back to EXP
+		await service.from("campaigns").update({ settings: { ...before, trainerLeveling: "milestone", milestoneUnlocked: false, pokemonMilestoneLevel: 20 } }).eq("id", campaignId)
+		const id2 = (await dm.from("campaign_pokemon").insert({ ...eeveeRow(), exp: 0 }).select("id").single()).data!.id
+		expect((await ash.rpc("level_up_pokemon", espeonChoices(id2))).error?.message).toMatch(/Needs 30000 XP/)
+		await service.from("campaigns").update({ settings: before }).eq("id", campaignId)
+	})
+
 	test("the DM can override (no XP, any choice)", async () => {
 		const id = (await dm.from("campaign_pokemon").insert(eeveeRow()).select("id").single()).data!.id
 		expect((await dm.rpc("level_up_pokemon", { ...espeonChoices(id), _hp_gain: 99 })).error).toBeNull()

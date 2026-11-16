@@ -17,6 +17,10 @@
 	let ability = $derived(p ? game.data?.abilities.get(p.abilityId) : undefined)
 	let inParty = $derived(game.trainer?.party.includes(pokemonId) ?? false)
 	let leveling = $state(false)
+	/** the DM's milestone switch can also unlock Pokémon level-ups (up to a level the DM sets) */
+	let milestoneCap = $state<number | null>(null)
+	$effect(() => { void game.pokemonMilestoneCap().then((c) => milestoneCap = c) })
+	const milestoneReady = (lv: number) => milestoneCap != null && lv + 1 <= milestoneCap
 	let editingMoves = $state(false)
 	let draftMoves = $state<string[]>([])
 	let movesError = $state<string | null>(null)
@@ -150,8 +154,8 @@
 		</div>
 
 		<footer>
-			{#if p.level < 20 && (canLevelUp(p) || game.isDm)}
-				<button class="btn gold levelup" onclick={() => { leveling = true; dialog.close() }}>{canLevelUp(p) ? "Level up!" : "Level up (DM)"}</button>
+			{#if p.level < 20 && (canLevelUp(p) || milestoneReady(p.level) || game.isDm)}
+				<button class="btn gold levelup" onclick={() => { leveling = true; dialog.close() }}>{canLevelUp(p) || milestoneReady(p.level) ? "Level up!" : "Level up (DM)"}</button>
 			{/if}
 			{#if inParty}
 				<button class="btn" onclick={() => { game.move(p!.id, { area: "box", box: 0 }); dialog.close() }}>Send to PC</button>

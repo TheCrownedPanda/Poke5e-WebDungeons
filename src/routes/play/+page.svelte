@@ -4,7 +4,7 @@
 	import { onMount } from "svelte"
 	import { game } from "$lib/campaign/store.svelte"
 	import PartyPanel from "$lib/campaign/ui/PartyPanel.svelte"
-	import SidePanel, { SIDE_TABS, type SideTab } from "$lib/campaign/ui/SidePanel.svelte"
+	import SidePanel, { itemIcon, SIDE_TABS, type SideTab } from "$lib/campaign/ui/SidePanel.svelte"
 	import PokemonSheet from "$lib/campaign/ui/PokemonSheet.svelte"
 	import BattleScreen from "$lib/campaign/ui/BattleScreen.svelte"
 	import { battle } from "$lib/campaign/battle.svelte"
@@ -144,10 +144,10 @@
 		</main>
 
 		<nav class="dock" aria-label="Screens">
-			<button class="phone" class:on={!sideOpen && mobileView === "party"} onclick={() => { sideOpen = false; mobileView = "party" }}><span class="ico">◓</span><span class="px">Party</span></button>
-			<button class="phone" class:on={!sideOpen && mobileView === "stage"} onclick={() => { sideOpen = false; mobileView = "stage" }}><span class="ico">{battle.view && !s.isDm ? "⚔" : "⌂"}</span><span class="px">{battle.view && !s.isDm ? "Battle" : "Home"}</span></button>
+			<button class="phone" class:on={!sideOpen && mobileView === "party"} onclick={() => { sideOpen = false; mobileView = "party" }}><img class="ico" src={itemIcon("poke-ball")} alt="" width="28" height="28" /><span class="px">Party</span></button>
+			<button class="phone" class:on={!sideOpen && mobileView === "stage"} onclick={() => { sideOpen = false; mobileView = "stage" }}><img class="ico" src={itemIcon(battle.view && !s.isDm ? "quick-ball" : "heal-ball")} alt="" width="28" height="28" /><span class="px">{battle.view && !s.isDm ? "Battle" : "Home"}</span></button>
 			{#each SIDE_TABS as t (t.id)}
-				<button class:on={sideOpen && sideTab === t.id} onclick={() => openSide(t.id)}><span class="ico">{t.ico}</span><span class="px">{t.label}</span></button>
+				<button class:on={sideOpen && sideTab === t.id} onclick={() => openSide(t.id)}><img class="ico" src={t.ico} alt="" width="28" height="28" /><span class="px">{t.label}</span></button>
 			{/each}
 		</nav>
 		{#if sideOpen}<SidePanel bind:tab={sideTab} onclose={() => sideOpen = false} onselect={select} />{/if}
@@ -242,7 +242,7 @@
 	}
 	.dock button:hover { color: var(--g-text); background: var(--g-panel-2); }
 	.dock button:focus-visible { outline: 2px solid var(--g-gold); outline-offset: -2px; }
-	.dock .ico { font-size: 18px; line-height: 1; }
+	.dock .ico { width: 28px; height: 28px; image-rendering: pixelated; object-fit: contain; }
 	.dock button.on { color: var(--g-text); box-shadow: inset 0 3px 0 var(--g-red); }
 	.dock .phone { display: none; }
 
@@ -281,6 +281,6 @@
 		.dock { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; padding: 0 0 env(safe-area-inset-bottom); }
 		.dock .phone { display: flex; }
 		.dock button { flex-direction: column; gap: 4px; padding: 8px 2px 10px; font-size: 7px; justify-content: center; }
-		.dock .ico { font-size: 20px; }
+		.dock .ico { width: 30px; height: 30px; }
 	}
 </style>

@@ -25,6 +25,7 @@
 	{#if settings.trainerLeveling === "milestone"}
 		<label class="check"><input type="checkbox" bind:checked={settings.milestoneUnlocked} /> <span>Players can level up their trainer</span></label>
 		<label><span class="px">…up to level</span><input type="number" min="2" max="20" bind:value={settings.milestoneLevel} /></label>
+		<label><span class="px">…and their Pokémon up to level (blank = by EXP)</span><input type="number" min="2" max="20" bind:value={settings.pokemonMilestoneLevel} /></label>
 	{/if}
 	<label class="check"><input type="checkbox" bind:checked={settings.tradeApproval} /> <span>Trades between players need my approval</span></label>
 	<label class="check"><input type="checkbox" bind:checked={settings.includeFakemon} /> <span>Include Fakémon in encounters</span></label>

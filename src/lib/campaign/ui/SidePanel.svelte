@@ -1,10 +1,12 @@
 <script lang="ts" module>
 	export type SideTab = "pc" | "bag" | "dex" | "friends"
+	/** dock icons are the game's own item sprites (owner: the emoji icons looked bad) */
+	export const itemIcon = (id: string) => `/assets/items/${id}/sprite.png`
 	export const SIDE_TABS: { id: SideTab, label: string, ico: string }[] = [
-		{ id: "pc", label: "PC", ico: "▦" },
-		{ id: "bag", label: "Bag", ico: "🎒" },
-		{ id: "dex", label: "Dex", ico: "📕" },
-		{ id: "friends", label: "Friends", ico: "👥" },
+		{ id: "pc", label: "PC", ico: itemIcon("nest-ball") },
+		{ id: "bag", label: "Bag", ico: itemIcon("potion") },
+		{ id: "dex", label: "Dex", ico: itemIcon("scope-lens") },
+		{ id: "friends", label: "Friends", ico: itemIcon("friend-ball") },
 	]
 </script>
 
