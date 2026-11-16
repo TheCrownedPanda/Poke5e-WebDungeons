@@ -19,6 +19,7 @@ export type CampaignSettingsRow = {
 	milestoneLevel?: number | null,
 	/** …and their Pokémon up to this level without needing the EXP (null = Pokémon level by EXP only) */
 	pokemonMilestoneLevel?: number | null,
+	explore?: boolean,
 	/** trades between players wait for the DM's approval */
 	tradeApproval?: boolean,
 }

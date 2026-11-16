@@ -74,6 +74,8 @@ export type CampaignSettings = {
 	/** Tools module setting "Include Fakémon" (off by default). */
 	includeFakemon: boolean,
 	edition: "2018" | "2024",
+	/** Explore (random-path adventures) for players; on unless the DM switches it off */
+	explore?: boolean,
 }
 
 export const DEFAULT_SETTINGS: CampaignSettings = {

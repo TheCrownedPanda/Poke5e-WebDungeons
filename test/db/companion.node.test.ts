@@ -1118,126 +1118,184 @@ describe("deleting NPCs", () => {
 	})
 })
 
-describe("overworld (stage 3)", () => {
-	// a tiny 20×20 test region: grass inside a tree border, tall grass at (10,11), water at (12,10); home town around (10,10)
-	const W = 20
-	const tiles = Array.from({ length: W * W }, (_v, i) => {
-		const x = i % W, y = Math.floor(i / W)
-		if (x === 0 || y === 0 || x === W - 1 || y === W - 1) return "F"
-		if (x === 10 && y === 11) return "T"
-		if (x === 12 && y === 10) return "W"
-		return "G"
-	}).join("")
-	let regionId: string
-	const wildMon = { species_id: "pidgey", level: 3, hp_max: 15, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 }, nature: "Hardy", ability_id: "keen-eye", moves: [{ moveId: "tackle", ppUsed: 0 }] }
+
+describe("explore (random-path adventures)", () => {
+	const ATTR = { str: 10, dex: 12, con: 10, int: 6, wis: 10, cha: 8 }
+	const mon = (species_id = "rattata", level = 2) => ({ species_id, level, hp_max: 12, attributes: ATTR, nature: "Calm", ability_id: "run-away", moves: [{ moveId: "tackle", ppUsed: 0 }] })
+	const paths = (left: string, forward = "item", right = "shop") => [{ dir: "left", hint: "?", kind: left }, { dir: "forward", hint: "?", kind: forward }, { dir: "right", hint: "?", kind: right }]
+	const enc = async (id: string) => (await service.from("campaign_encounters").select("*").eq("id", id).single()).data!
+	const hp = async (id: string) => (await service.from("campaign_pokemon").select("hp_current").eq("id", id).single()).data!.hp_current as number
+	const sorted = (init: { pokemonId: string, side: string, total: number }[]) => init.map((e, i) => ({ e, i })).sort((a, b) => b.e.total - a.e.total || a.i - b.i).map((x) => x.e)
+	let exp: string
 
 	beforeAll(async () => {
-		regionId = (await dm.from("campaign_regions").insert({ campaign_id: campaignId, name: "Test Isle", seed: "t", width: W, height: W, tiles,
-			meta: { towns: [{ id: "town-0", name: "Home", x: 8, y: 8, w: 4, h: 3, order: 0, gym: false, league: false }], routes: [] } }).select("id").single()).data!.id
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).in("id", [ashMon, mistyMon])
+		await service.from("campaign_trainers").update({ money: 1000 }).eq("id", ashTrainer)
 	})
 
-	test("players can't open a region; entering needs one open; you start at the home town", async () => {
-		expect((await misty.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId })).error).not.toBeNull()
-		expect((await misty.rpc("world_enter", { _trainer: mistyTrainer })).error?.message).toMatch(/hasn't opened/)
-		expect((await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10 })).error).toBeNull()
-		// hidden from players until the DM switches it on
-		expect((await misty.rpc("world_enter", { _trainer: mistyTrainer })).error?.message).toMatch(/isn't open to players/)
-		expect((await misty.from("campaign_world_state").update({ enabled: true }).eq("campaign_id", campaignId).select()).data ?? []).toHaveLength(0)
-		expect((await dm.from("campaign_world_state").update({ enabled: true }).eq("campaign_id", campaignId)).error).toBeNull()
-		const pos = (await misty.rpc("world_enter", { _trainer: mistyTrainer })).data
-		expect(pos).toMatchObject({ x: 10, y: 10, region_id: regionId })
-		expect((await misty.rpc("world_enter", { _trainer: ashTrainer })).error).not.toBeNull()
-		expect((await outsider.from("campaign_world_positions").select("x").eq("trainer_id", mistyTrainer)).data).toHaveLength(0)
-		expect((await ash.from("campaign_world_positions").select("x").eq("trainer_id", mistyTrainer)).data).toHaveLength(1) // everyone sees everyone
+	test("the DM's switch, starting, joining, and choosing a path together", async () => {
+		const settings = (await dm.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+		await service.from("campaigns").update({ settings: { ...settings, explore: false } }).eq("id", campaignId)
+		expect((await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "forest", _paths: paths("wild") })).error?.message).toMatch(/switched exploring off/)
+		await service.from("campaigns").update({ settings: { ...settings, explore: true } }).eq("id", campaignId)
+		expect((await ash.rpc("expedition_start", { _trainer: mistyTrainer, _biome: "forest", _paths: paths("wild") })).error).not.toBeNull()
+		expect((await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "forest", _paths: [{ dir: "up", hint: "", kind: "wild" }] })).error).not.toBeNull()
+		exp = (await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "forest", _paths: paths("wild") })).data as string
+		expect(exp).toBeTruthy()
+		expect((await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "", _paths: paths("wild") })).error?.message).toMatch(/already exploring/)
+		expect((await misty.rpc("expedition_join", { _expedition: exp, _trainer: mistyTrainer })).error).toBeNull()
+		expect((await misty.from("campaign_expeditions").select("members").eq("id", exp).single()).data!.members).toEqual([ashTrainer, mistyTrainer])
+		expect((await outsider.from("campaign_expeditions").select("id").eq("id", exp)).data).toHaveLength(0)
+		expect((await outsider.rpc("expedition_vote", { _expedition: exp, _trainer: ashTrainer, _dir: "left" })).error).not.toBeNull()
+		expect((await ash.rpc("expedition_vote", { _expedition: exp, _trainer: ashTrainer, _dir: "left" })).data).toMatchObject({ everyone: false })
+		expect((await misty.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "wild" }, _pokemon: [mon()] })).error?.message).toMatch(/Waiting for everyone/)
+		// 1–1: the leader's pick wins
+		expect((await misty.rpc("expedition_vote", { _expedition: exp, _trainer: mistyTrainer, _dir: "forward" })).data).toMatchObject({ everyone: true, winner: "left" })
+		expect((await misty.rpc("expedition_go", { _expedition: exp, _dir: "forward", _event: { kind: "item", itemId: "potion", quantity: 1 } })).error?.message).toMatch(/another path/)
+		expect((await misty.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "shop" } })).error).not.toBeNull() // wrong kind
+		expect((await misty.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "wild" }, _pokemon: [mon("not-a-mon")] })).error).not.toBeNull()
 	})
 
-	test("one step at a time, onto walkable tiles only", async () => {
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 12, _y: 10, _facing: "right" })).error?.message).toMatch(/One step/)
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 11, _y: 10, _facing: "right" })).data).toBe("G")
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 12, _y: 10, _facing: "right" })).error?.message).toMatch(/Blocked/)
-		expect((await ash.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "left" })).error).not.toBeNull()
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "left" })).error).toBeNull()
+	test("a wild battle runs itself: initiative, the opponent's turn, the end and the XP", async () => {
+		const r = await misty.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "wild", title: "Wild Rattata appeared!" }, _pokemon: [mon()] })
+		expect(r.error).toBeNull()
+		const id = (r.data as { encounter: string }).encounter
+		let e = await enc(id)
+		expect(e).toMatchObject({ status: "active", round: 1, expedition_id: exp, participants: [ashTrainer, mistyTrainer] })
+		expect(e.initiative).toHaveLength(1)
+		expect(e.initiative[0].total).not.toBeNull()
+		const foe = e.initiative[0].pokemonId as string
+		expect((await ash.rpc("switch_pokemon", { _encounter: id, _trainer: ashTrainer, _pokemon: ashMon })).error).toBeNull()
+		expect((await misty.rpc("switch_pokemon", { _encounter: id, _trainer: mistyTrainer, _pokemon: mistyMon })).error).toBeNull()
+		e = await enc(id)
+		expect(e.initiative).toHaveLength(3)
+		expect(e.initiative.every((x: { total: number | null }) => x.total != null)).toBe(true)
+		// the party's apps get the opponent's stats and moves (they play it)
+		const view = (await misty.rpc("encounter_view", { _encounter: id })).data
+		expect(view.enemies[0].ai).toMatchObject({ level: 2, moves: [{ moveId: "tackle" }] })
+		// play turns until the Rattata's comes up; its attack lands on Ash's Pikachu, played from Misty's app
+		let played = false
+		for (let i = 0; i < 4 && !played; i++) {
+			e = await enc(id)
+			const cur = sorted(e.initiative)[e.turn]
+			if (cur.side === "enemy") {
+				expect((await misty.rpc("auto_foe_turn", { _encounter: id, _round: e.round + 1, _turn: e.turn, _actor: foe, _move: "tackle", _hits: [], _note: "x" })).data).toBe(false)
+				expect((await outsider.rpc("auto_foe_turn", { _encounter: id, _round: e.round, _turn: e.turn, _actor: foe, _move: "tackle", _hits: [], _note: "x" })).error).not.toBeNull()
+				expect((await misty.rpc("auto_foe_turn", { _encounter: id, _round: e.round, _turn: e.turn, _actor: foe, _move: "tackle",
+					_hits: [{ target: ashMon, amount: 3 }], _note: "The wild Rattata used Tackle! (rolled 15 hit)" })).data).toBe(true)
+				expect((await ash.rpc("auto_foe_turn", { _encounter: id, _round: e.round, _turn: e.turn, _actor: foe, _move: "tackle", _hits: [{ target: ashMon, amount: 3 }], _note: "again" })).data).toBe(false)
+				played = true
+			} else {
+				const owner = cur.pokemonId === ashMon ? ash : misty
+				expect((await owner.rpc("end_my_turn", { _encounter: id })).error).toBeNull()
+			}
+		}
+		expect(played).toBe(true)
+		expect(await hp(ashMon)).toBe(17)
+		e = await enc(id)
+		expect(sorted(e.initiative)[e.turn].pokemonId).not.toBe(foe)
+		expect(e.log.some((l: string) => l.includes("Rattata used Tackle"))).toBe(true)
+		const foeRow = (await service.from("campaign_pokemon").select("moves").eq("id", foe).single()).data!
+		expect(foeRow.moves[0].ppUsed).toBe(1)
+		// a miss logs just the roll
+		expect((await ash.rpc("encounter_damage", { _encounter: id, _target: foe, _amount: 0, _note: "Pikachu used Thunder Shock! (rolled 3 miss) It missed!" })).error).toBeNull()
+		expect((await enc(id)).log.at(-1)).toBe("Pikachu used Thunder Shock! (rolled 3 miss) It missed!")
+		expect((await ash.rpc("auto_end", { _encounter: id })).error?.message).toMatch(/isn't over/)
+		const ashExp = (await service.from("campaign_pokemon").select("exp").eq("id", ashMon).single()).data!.exp
+		await ash.rpc("encounter_damage", { _encounter: id, _target: foe, _amount: 99, _note: null })
+		const end = (await misty.rpc("auto_end", { _encounter: id })).data
+		const sr = (await service.from("game_species").select("sr").eq("id", "rattata").single()).data!.sr
+		expect(end).toMatchObject({ outcome: "won", xp: Math.floor(200 * 2 * sr), xpEach: Math.floor(Math.floor(200 * 2 * sr) / 2) })
+		expect((await service.from("campaign_pokemon").select("exp").eq("id", ashMon).single()).data!.exp).toBe(ashExp + end.xpEach)
+		expect((await enc(id)).status).toBe("ended")
+		expect((await ash.rpc("auto_end", { _encounter: id })).data).toMatchObject({ outcome: "won" }) // a second app gets the same answer
+		expect((await ash.from("campaign_expeditions").select("event").eq("id", exp).single()).data!.event.result.outcome).toBe("won")
+		expect((await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("trainer") })).error).toBeNull()
+		expect((await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("wild") })).error).toBeNull() // already moved on: no-op
+		const x = (await ash.from("campaign_expeditions").select("event, paths").eq("id", exp).single()).data!
+		expect(x.event).toBeNull()
+		expect(x.paths[0].kind).toBe("trainer")
+		expect((await service.from("campaign_pokemon").select("id").eq("id", foe)).data).toHaveLength(0) // the wild one is gone
 	})
 
-	test("wild Pokémon only jump out in tall grass, and open a live battle; no walking or second encounter while battling", async () => {
-		const args = { _trainer: mistyTrainer, _pokemon: wildMon, _title: "Wild Pidgey · Route 1", _biome: "field" }
-		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/Nothing can jump out/)
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 11, _facing: "down" })).data).toBe("T")
-		expect((await misty.rpc("world_wild_encounter", { ...args, _pokemon: { ...wildMon, species_id: "not-a-mon" } })).error).not.toBeNull()
-		const { data: id, error } = await misty.rpc("world_wild_encounter", args)
-		expect(error).toBeNull()
-		const e = (await dm.from("campaign_encounters").select("status, kind, participants, title").eq("id", id).single()).data!
-		expect(e).toMatchObject({ status: "active", kind: "wild", participants: [mistyTrainer], title: "Wild Pidgey · Route 1" })
-		expect((await dm.from("campaign_pokemon").select("species_id, trainer_id").eq("encounter_id", id)).data).toEqual([{ species_id: "pidgey", trainer_id: null }])
-		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/already in a battle/)
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error?.message).toMatch(/in a battle/)
-		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error).toBeNull()
-		// switching the World off takes everyone out and stops walking
-		await dm.from("campaign_world_state").update({ enabled: false }).eq("campaign_id", campaignId)
-		expect((await dm.from("campaign_world_positions").select("trainer_id").eq("campaign_id", campaignId)).data).toHaveLength(0)
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 11, _facing: "down" })).error).not.toBeNull()
-		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
-	})
-})
-
-describe("overworld area maps", () => {
-	// region: 20×20 grass; home town square (8..11, 8..10); a route far off to the north-east along y = 3
-	const W = 20
-	const regionTiles = Array.from({ length: W * W }, (_v, i) => {
-		const x = i % W, y = Math.floor(i / W)
-		return x === 0 || y === 0 || x === W - 1 || y === W - 1 ? "F" : "G"
-	}).join("")
-	// town area 10×8: grass, exit on the right edge at (9,4) to the route; route area 10×8: tall grass row y = 2, exit left (0,4) back to town
-	const town = Array.from({ length: 80 }, (_v, i) => { const x = i % 10, y = Math.floor(i / 10); return (x === 0 || y === 0 || y === 7) ? "F" : x === 9 ? (y === 4 ? "P" : "F") : "R" }).join("")
-	const route = Array.from({ length: 80 }, (_v, i) => { const x = i % 10, y = Math.floor(i / 10); return (y === 0 || y === 7 || x === 9) ? "F" : x === 0 ? (y === 4 ? "P" : "F") : y === 2 ? "T" : "G" }).join("")
-	let regionId: string
-	const wildMon = { species_id: "pidgey", level: 3, hp_max: 15, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 }, nature: "Hardy", ability_id: "keen-eye", moves: [] }
-
-	beforeAll(async () => {
-		regionId = (await dm.from("campaign_regions").insert({ campaign_id: campaignId, name: "Area Isle", seed: "a", width: W, height: W, tiles: regionTiles,
-			meta: { towns: [{ id: "town-0", name: "Home", x: 8, y: 8, w: 4, h: 3, order: 0, gym: false, league: false }],
-				routes: [{ id: "route-1", name: "Route 1", from: "town-0", to: "town-0", path: [[16, 3], [17, 3], [18, 3]], biome: "field", minLevel: 2, maxLevel: 4 }] } }).select("id").single()).data!.id
-		expect((await misty.from("campaign_region_areas").insert({ region_id: regionId, zone_id: "x", campaign_id: campaignId, kind: "town", name: "x", width: 10, height: 8, tiles: town, spawn: { x: 4, y: 4 } })).error).not.toBeNull()
-		const ins = await dm.from("campaign_region_areas").insert([
-			{ region_id: regionId, zone_id: "town-0", campaign_id: campaignId, kind: "town", name: "Home", width: 10, height: 8, tiles: town,
-				exits: [{ x: 9, y: 4, to: "route-1", arrive: { x: 8, y: 4 } }], spawn: { x: 4, y: 4 }, wild: false },
-			{ region_id: regionId, zone_id: "route-1", campaign_id: campaignId, kind: "route", name: "Route 1", width: 10, height: 8, tiles: route,
-				exits: [{ x: 0, y: 4, to: "town-0", arrive: { x: 1, y: 4 } }], spawn: { x: 1, y: 4 }, wild: true },
-		])
-		expect(ins.error).toBeNull()
-		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10, enabled: true })
-		await misty.rpc("world_enter", { _trainer: mistyTrainer })
+	test("a trainer battle: the next Pokémon comes out by itself, no running, prize money split", async () => {
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).in("id", [ashMon, mistyMon])
+		// the leader can just go
+		const r = await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "trainer", title: "Youngster Joey wants to battle!" },
+			_pokemon: [mon("rattata", 3), mon("pidgey", 3), mon("sentret", 3)], _npc: { name: "Youngster Joey", avatar: "youngster", prize: 600 } })
+		expect(r.error).toBeNull()
+		const id = (r.data as { encounter: string }).encounter
+		let e = await enc(id)
+		expect(e.kind).toBe("trainer")
+		const npc = e.npc_trainer_id as string
+		expect(e.active[npc]).toHaveLength(2) // one per player
+		expect(e.prize_money).toBe(600)
+		const team = (await service.from("campaign_pokemon").select("id, slot").eq("trainer_id", npc).order("slot")).data!
+		await ash.rpc("switch_pokemon", { _encounter: id, _trainer: ashTrainer, _pokemon: ashMon })
+		expect((await ash.rpc("auto_end", { _encounter: id, _run: true })).error?.message).toMatch(/no running/)
+		await ash.rpc("encounter_damage", { _encounter: id, _target: team[0].id, _amount: 99 })
+		e = await enc(id)
+		expect(e.active[npc]).toEqual([team[1].id, team[2].id])
+		expect(e.log.some((l: string) => l === "Youngster Joey sent out Sentret!")).toBe(true)
+		const money = async (t: string) => (await service.from("campaign_trainers").select("money").eq("id", t).single()).data!.money as number
+		const [a0, m0] = [await money(ashTrainer), await money(mistyTrainer)]
+		for (const p of team.slice(1)) await ash.rpc("encounter_damage", { _encounter: id, _target: p.id, _amount: 99 })
+		expect((await ash.rpc("auto_end", { _encounter: id })).data).toMatchObject({ outcome: "won", money: 300 })
+		expect([await money(ashTrainer), await money(mistyTrainer)]).toEqual([a0 + 300, m0 + 300])
+		expect((await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("shop", "trader", "center") })).error).toBeNull()
+		expect((await service.from("campaign_trainers").select("id").eq("id", npc)).data).toHaveLength(0) // Joey went home
 	})
 
-	test("enter a town's map from the region map; walk it tile by tile; no region steps while inside", async () => {
-		expect((await misty.rpc("world_enter_area", { _trainer: mistyTrainer, _area: "route-1" })).error?.message).toMatch(/not there/)
-		const p = (await misty.rpc("world_enter_area", { _trainer: mistyTrainer, _area: "town-0" })).data
-		expect(p).toMatchObject({ area_id: "town-0", ax: 4, ay: 4 })
-		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 11, _y: 10, _facing: "right" })).error?.message).toMatch(/Leave this area/)
-		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 6, _y: 4, _facing: "right" })).error?.message).toMatch(/One step/)
-		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 4, _y: 7, _facing: "down" })).error).not.toBeNull()
-		for (let x = 5; x <= 8; x++) expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: x, _y: 4, _facing: "right" })).error).toBeNull()
+	test("shop, trader, Pokémon Center and items", async () => {
+		await service.from("campaign_trainers").update({ money: 1000 }).eq("id", ashTrainer)
+		expect((await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "shop", stock: [{ itemId: "potion", price: 300 }] } })).error).toBeNull()
+		expect((await ash.rpc("expedition_buy", { _expedition: exp, _trainer: ashTrainer, _item: "potion", _quantity: 2 })).data).toBe(400)
+		expect((await ash.rpc("expedition_buy", { _expedition: exp, _trainer: ashTrainer, _item: "potion", _quantity: 5 })).error?.message).toMatch(/Not enough money/)
+		expect((await ash.rpc("expedition_buy", { _expedition: exp, _trainer: ashTrainer, _item: "master-ball", _quantity: 1 })).error?.message).toMatch(/sell that/)
+		expect((await ash.rpc("expedition_buy", { _expedition: exp, _trainer: mistyTrainer, _item: "potion", _quantity: 1 })).error).not.toBeNull()
+		await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("trader", "center", "item") })
+
+		const spare = (await service.from("campaign_pokemon").insert(pokemonRow(ashTrainer, { species_id: "caterpie", location: "box", box: 0, slot: 5 })).select().single()).data!
+		expect((await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "trader", offers: [{ pokemon: mon("eevee", 4) }, { pokemon: mon("pidgey", 3) }] } })).error).toBeNull()
+		expect((await ash.rpc("expedition_trade", { _expedition: exp, _trainer: ashTrainer, _give: mistyMon, _offer: 0 })).error).not.toBeNull()
+		const got = (await ash.rpc("expedition_trade", { _expedition: exp, _trainer: ashTrainer, _give: spare.id, _offer: 0 })).data as string
+		expect((await service.from("campaign_pokemon").select("species_id, level, location, box, slot, trainer_id").eq("id", got).single()).data)
+			.toMatchObject({ species_id: "eevee", level: 4, location: "box", box: 0, slot: 5, trainer_id: ashTrainer })
+		expect((await service.from("campaign_pokemon").select("id").eq("id", spare.id)).data).toHaveLength(0)
+		expect((await service.from("campaign_trainers").select("pokedex").eq("id", ashTrainer).single()).data!.pokedex.caught).toContain("eevee")
+		expect((await ash.rpc("expedition_trade", { _expedition: exp, _trainer: ashTrainer, _give: got, _offer: 1 })).error?.message).toMatch(/already traded/)
+		await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("center") })
+
+		await service.from("campaign_pokemon").update({ hp_current: 2, moves: [{ moveId: "thunder-shock", ppUsed: 5 }] }).eq("id", ashMon)
+		await service.from("campaign_pokemon").update({ hp_current: 1 }).eq("id", mistyMon)
+		expect((await ash.rpc("expedition_heal", { _expedition: exp })).error?.message).toMatch(/no Pokémon Center/)
+		await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "center" } })
+		expect((await misty.rpc("expedition_heal", { _expedition: exp })).error).toBeNull()
+		expect([await hp(ashMon), await hp(mistyMon)]).toEqual([20, 20])
+		expect((await service.from("campaign_pokemon").select("moves").eq("id", ashMon).single()).data!.moves[0].ppUsed).toBe(0)
+		await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("item") })
+
+		await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "item", itemId: "great-ball", quantity: 2 } })
+		expect((await misty.rpc("expedition_claim", { _expedition: exp, _trainer: mistyTrainer })).error).toBeNull()
+		expect((await misty.rpc("expedition_claim", { _expedition: exp, _trainer: mistyTrainer })).error?.message).toMatch(/already picked/)
+		expect((await service.from("campaign_inventory").select("quantity").eq("trainer_id", mistyTrainer).eq("item_id", "great-ball").single()).data!.quantity).toBeGreaterThanOrEqual(2)
+		await ash.rpc("expedition_next", { _expedition: exp, _paths: paths("wild") })
 	})
 
-	test("walk off an exit into the route (only from the exit); wild Pokémon only on its tall grass; back to town", async () => {
-		expect((await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "town-0" })).error?.message).toMatch(/way out/)
-		expect((await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 9, _y: 4, _facing: "right" })).data).toBe("P")
-		const p = (await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "route-1" })).data
-		expect(p).toMatchObject({ area_id: "route-1", ax: 1, ay: 4, x: 17, y: 3 }) // arrives by the exit back to town; region spot = middle of the route
-		const args = { _trainer: mistyTrainer, _pokemon: wildMon, _title: "Wild Pidgey · Route 1", _biome: "field" }
-		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/Nothing can jump out/)
-		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 3, _facing: "up" })
-		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 2, _facing: "up" })
-		const { data: id, error } = await misty.rpc("world_wild_encounter", args)
-		expect(error).toBeNull()
-		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
-		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 3, _facing: "down" })
-		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 1, _y: 4, _facing: "down" })
-		await misty.rpc("world_area_step", { _trainer: mistyTrainer, _x: 0, _y: 4, _facing: "left" })
-		expect((await misty.rpc("world_area_travel", { _trainer: mistyTrainer, _to: "town-0" })).data).toMatchObject({ area_id: "town-0", ax: 8, ay: 4 })
-		expect((await misty.rpc("world_leave_area", { _trainer: mistyTrainer })).error).toBeNull()
-		expect((await misty.from("campaign_world_positions").select("area_id").eq("trainer_id", mistyTrainer).single()).data!.area_id).toBeNull()
-		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
+	test("blacking out ends the expedition and heals; leaving hands over the lead", async () => {
+		const r = await ash.rpc("expedition_go", { _expedition: exp, _dir: "left", _event: { kind: "wild" }, _pokemon: [mon("rattata", 5)] })
+		const id = (r.data as { encounter: string }).encounter
+		expect((await misty.rpc("expedition_leave", { _expedition: exp, _trainer: mistyTrainer })).error?.message).toMatch(/Finish the battle/)
+		await service.from("campaign_pokemon").update({ hp_current: 0 }).in("trainer_id", [ashTrainer, mistyTrainer]).eq("location", "party")
+		expect((await misty.rpc("auto_end", { _encounter: id })).data).toMatchObject({ outcome: "lost" })
+		expect((await service.from("campaign_expeditions").select("status").eq("id", exp).single()).data!.status).toBe("ended")
+		expect([await hp(ashMon), await hp(mistyMon)]).toEqual([20, 20])
+
+		const x2 = (await misty.rpc("expedition_start", { _trainer: mistyTrainer, _biome: "", _paths: paths("wild") })).data as string
+		await ash.rpc("expedition_join", { _expedition: x2, _trainer: ashTrainer })
+		expect((await misty.rpc("expedition_leave", { _expedition: x2, _trainer: mistyTrainer })).error).toBeNull()
+		expect((await ash.from("campaign_expeditions").select("leader, members, status").eq("id", x2).single()).data).toEqual({ leader: ashTrainer, members: [ashTrainer], status: "active" })
+		await ash.rpc("expedition_leave", { _expedition: x2, _trainer: ashTrainer })
+		expect((await ash.from("campaign_expeditions").select("status").eq("id", x2).single()).data!.status).toBe("ended")
 	})
 })

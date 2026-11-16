@@ -6,6 +6,8 @@
 	import TrainerSheet from "./TrainerSheet.svelte"
 	import TrainerLevelUpDialog from "./TrainerLevelUpDialog.svelte"
 	import { trainerIcon } from "../trainerSheet"
+	import ExplorePanel from "./ExplorePanel.svelte"
+	import { explore } from "../explore.svelte"
 
 	import type { TrainerProgress } from "../repo"
 
@@ -72,19 +74,27 @@
 	<div class="panel explore">
 		<h2 class="panel-title">Encounters</h2>
 		<p class="hint waiting">Build wild encounters and trainer battles, launch them to players and run the battle from <b>Console → Encounters</b>.</p>
+		{#if explore.list.some((x) => x.status === "active")}
+			<ul class="watch">
+				{#each explore.list.filter((x) => x.status === "active") as x (x.id)}
+					<li><span>🧭 <b>{x.log[0]?.replace(" set off exploring.", "")}</b> exploring <small class="px">{x.members.length} trainer{x.members.length > 1 ? "s" : ""} · step {x.step}{x.event ? ` · ${x.event.title}` : ""}</small></span>
+						{#if x.encounter_id && battle.live.some((b) => b.id === x.encounter_id)}<button class="btn sky sm" onclick={() => battle.open(x.encounter_id)}>👁 Watch</button>{/if}</li>
+				{/each}
+			</ul>
+		{/if}
 	</div>
 	{:else}
+	<ExplorePanel />
+	{#if watchable.length}
 	<div class="panel explore">
-		<h2 class="panel-title">Encounter</h2>
-		<p class="hint waiting">Waiting for your DM… Wild Pokémon and trainer battles they start will appear here.</p>
-		{#if watchable.length}
+		<h2 class="panel-title">Battles to watch</h2>
 			<ul class="watch">
 				{#each watchable as w (w.id)}
 					<li><span><b>{w.title}</b>{#if w.round > 0} <small class="px">Round {w.round}</small>{/if}</span><button class="btn sky sm" onclick={() => battle.open(w.id)}>👁 Watch</button></li>
 				{/each}
 			</ul>
-		{/if}
 	</div>
+	{/if}
 	{/if}
 
 	<div class="panel journal">

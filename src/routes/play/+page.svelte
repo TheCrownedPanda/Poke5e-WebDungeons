@@ -11,9 +11,8 @@
 	import { maps } from "$lib/campaign/maps.svelte"
 	import { uiScale, UI_SCALES } from "$lib/campaign/uiScale.svelte"
 	import MapView from "$lib/campaign/ui/MapView.svelte"
-	import WorldView from "$lib/campaign/ui/WorldView.svelte"
-	import { world } from "$lib/campaign/world.svelte"
 	import TrainerHome from "$lib/campaign/ui/TrainerHome.svelte"
+	import { explore } from "$lib/campaign/explore.svelte"
 	import AuthScreen from "$lib/campaign/ui/AuthScreen.svelte"
 	import CampaignGate from "$lib/campaign/ui/CampaignGate.svelte"
 	import CampaignPanel from "$lib/campaign/ui/CampaignPanel.svelte"
@@ -36,29 +35,19 @@
 	let campaignOpen = $state(false)
 	let dmView = $state<"board" | "console">("board")
 	let mapOpen = $state(false)
-	let worldOpen = $state(false)
 
 	onMount(() => { s.init(); uiScale.init() })
 	// Live battles: everyone watches the campaign; players are taken straight into an encounter they are part of.
 	$effect(() => {
 		if (s.currentId) void battle.watch(s.currentId)
 	})
+	// Explore: everyone's expeditions (players join friends'; the DM sees who's out)
+	$effect(() => {
+		if (s.currentId) void explore.watch(s.currentId)
+	})
 	// Shared map: everyone follows the map the DM has on show; players get a nudge when it changes.
 	$effect(() => {
 		if (s.currentId) void maps.watch(s.currentId)
-	})
-	// Overworld: the DM's active region and everyone's position on it
-	$effect(() => {
-		if (s.currentId) void world.watch(s.currentId)
-	})
-	// the DM switching the World off closes it for players
-	$effect(() => {
-		if (worldOpen && !s.isDm && !(world.enabled && world.region)) worldOpen = false
-	})
-	// a battle that starts while walking (wild Pokémon) takes over the screen
-	$effect(() => {
-		const me = game.trainer?.id
-		if (worldOpen && !s.isDm && me && battle.view?.encounter.status === "active" && battle.view.encounter.participants.includes(me)) { worldOpen = false; mobileView = "stage" }
 	})
 	$effect(() => {
 		if (maps.changedAt && !s.isDm && !mapOpen) game.notify(`The DM put up a map: ${maps.current?.name ?? "Map"}. Tap Map to see it.`)
@@ -109,7 +98,6 @@
 			{/if}
 			{#if s.current && game.data}
 				<button class="pill mapbtn" class:new={!!maps.currentId} onclick={() => mapOpen = true} aria-label="Open the map">🗺 Map</button>
-				{#if s.isDm || (world.enabled && world.region)}<button class="pill mapbtn" class:new={!!world.region && world.enabled} onclick={() => worldOpen = true} aria-label="Open the world">🧭 World</button>{/if}
 			{/if}
 			{#if game.trainer && s.current}
 				<span class="pill gold">₽{game.trainer.money.toLocaleString()}</span>
@@ -179,7 +167,6 @@
 	{/if}
 
 	{#if mapOpen}<MapView onclose={() => mapOpen = false} />{/if}
-	{#if worldOpen}<WorldView onclose={() => worldOpen = false} />{/if}
 
 	<InfoPopup />
 

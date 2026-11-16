@@ -12,11 +12,13 @@ export type EnemyView = {
 	/** DM only: the opposing Pokémon's attributes (for move hints when the DM plays it) */
 	attributes?: Attributes | null,
 	fled?: boolean,
+	/** Explore battles: the opponent's stats and moves, so the party's apps can play it */
+	ai?: { level: number, attributes: Attributes, moves: KnownMove[] } | null,
 }
 export type AllyView = {
 	trainerId: string, trainerName: string, ownerId: string | null,
 	sendOut: number, available: number,
-	active: { id: string, speciesId: string, nickname: string | null, shiny: boolean, level: number, hp: { current: number, max: number }, dex: number }[],
+	active: { id: string, speciesId: string, nickname: string | null, shiny: boolean, level: number, hp: { current: number, max: number }, dex: number, attributes?: Attributes | null }[],
 }
 export type EncounterState = {
 	id: string, campaign_id: string, kind: "wild" | "trainer", title: string, status: "draft" | "active" | "ended",
@@ -26,6 +28,8 @@ export type EncounterState = {
 	fought: string[], defeated: string[], caught: { pokemonId: string, trainerId: string }[], fled?: string[],
 	/** what each Pokémon has used since its turn began */
 	economy?: Record<string, Cost[]>,
+	/** set for Explore battles: they run themselves (automatic dice and opponents, no DM) */
+	expedition_id?: string | null,
 }
 /** what a move or action costs in the action economy */
 export type Cost = "action" | "bonus" | "reaction"
@@ -189,6 +193,14 @@ class BattleState {
 	}
 	end(awards: { trainerId: string, money: number, pokemon: { id: string, exp: number }[] }[]) {
 		return this.call("end_encounter", { _encounter: this.openId, _awards: awards })
+	}
+	/** Explore battles: the opponent's turn, played by this app (ignored if another app already played it). */
+	autoFoeTurn(round: number, turn: number, actor: string, move: string | null, hits: { target: string, amount: number, note?: string }[], note: string) {
+		return this.call("auto_foe_turn", { _encounter: this.openId, _round: round, _turn: turn, _actor: actor, _move: move, _hits: hits, _note: note })
+	}
+	/** Explore battles end by the rules (win / lose / run from a wild battle). */
+	autoEnd(run = false) {
+		return this.call("auto_end", { _encounter: this.openId, _run: run }) as Promise<{ data?: { outcome: "won" | "lost" | "ran", xpEach: number, money: number } | null, error?: string }>
 	}
 	/** Spending PP on your own Pokémon uses the normal player-editable update. */
 	async spendPp(pokemon: Parameters<typeof repo.updatePokemon>[0]) { await repo.updatePokemon(pokemon) }

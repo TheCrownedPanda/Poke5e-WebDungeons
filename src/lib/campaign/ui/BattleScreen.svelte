@@ -1,10 +1,14 @@
 <script lang="ts">
 	// Pokémon-games-style battle screen, live for every participant. Players roll at the table and type totals;
 	// the app shows modifiers and hints but never does the player's maths. The DM gets the controls.
+	// Explore battles (expedition_id set) run themselves instead: every roll is automatic (tools/autoBattle.ts), the
+	// opponents take their own turns (played by the first party member's app to get there) and the battle ends and
+	// pays out by the rules.
 	import { defensiveMultipliers } from "@auroratide/pokemon-types"
 	import { battle, costOf, COST_LABEL, effectiveDamage, effectivenessNote, hasHp, initiativeMod, initiativeOrder, itemCostOf, recoilDamage, recoilFraction, typeMultiplier, type Cost, type EnemyView } from "../battle.svelte"
 	import type { MoveData } from "../gameData"
-	import type { KnownMove, OwnedPokemon } from "../types"
+	import type { Attributes, KnownMove, OwnedPokemon } from "../types"
+	import { captureRoll, chooseFoeAction, resolveMove, type Fighter } from "../tools/autoBattle"
 	import { game } from "../store.svelte"
 	import { popup } from "../popup.svelte"
 	import { spriteOf } from "../gameData"
@@ -178,7 +182,11 @@
 	const throwBall = (ball: string) => {
 		if (!target) return
 		capture = { ball, target: target.id, stage: "throw", roll: null }
-		setTimeout(() => { if (capture?.stage === "throw") capture = { ...capture, stage: "roll" } }, 1100)
+		setTimeout(() => {
+			if (capture?.stage !== "throw") return
+			capture = { ...capture, stage: "roll", roll: auto && game.trainer ? captureRoll(game.trainer.level) : null }
+			if (auto) setTimeout(() => void submitCapture(), 900)
+		}, 1100)
 	}
 	const submitCapture = async () => {
 		if (!capture || capture.roll == null || !game.trainer) return
@@ -225,12 +233,83 @@
 		if (await run(battle.npcUseItem(dmItem.itemId, dmItem.target, amt, fx.cures === "all" ? ["*"] : fx.cures, fx.revive))) { dmItem = null; menu = "main" }
 	}
 	const runAway = async () => {
+		if (auto && !isDm) {
+			if (e?.kind !== "wild") { game.notify("There's no running from a trainer battle!"); return }
+			await run(battle.autoEnd(true))
+			return
+		}
 		if (isDm) {
 			if (acting && !npcId && await run(battle.runAway({ pokemonId: acting.id }))) menu = "main"
 		} else if (myTrainer && await run(battle.runAway({ trainerId: myTrainer.id }))) {
 			game.notify(e?.kind === "trainer" ? "There's no running from a trainer battle!" : "Your DM decides whether you get away.")
 		}
 	}
+	// ---- Explore battles: automatic dice and opponents
+	let auto = $derived(!!e?.expedition_id)
+	const fighterOf = (speciesId: string, level: number, attributes: Attributes | null | undefined): Fighter => {
+		const sp = game.species(speciesId)
+		return { level, attributes: attributes ?? sp?.attributes ?? { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, types: sp?.type ?? [], ac: sp?.ac ?? 10 }
+	}
+	const sayResult = (who: string, mvName: string, res: ReturnType<typeof resolveMove>) =>
+		[`${who} used ${mvName}!`, res.text, res.hit ? "" : "It missed!", res.crit ? "A critical hit!" : "", res.hit ? effectivenessNote(res.mult) : ""].filter(Boolean).join(" ")
+	/** a player's move in an Explore battle: the app rolls it */
+	const autoMove = async () => {
+		if (!me || !pendingMove || !target) return
+		const mv = game.data?.moves.get(pendingMove)
+		if (!mv) return
+		if (!await spend(me.id, me.moves, moveCost(pendingMove))) return
+		const known = me.moves.find((m) => m.moveId === pendingMove)
+		if (known && known.ppUsed < mv.pp) game.updatePokemon({ ...me, moves: me.moves.map((m) => m.moveId === pendingMove ? { ...m, ppUsed: m.ppUsed + 1 } : m) })
+		const res = resolveMove(mv, fighterOf(me.speciesId, me.level, me.attributes), fighterOf(target.speciesId, target.ai?.level ?? target.level ?? 1, target.ai?.attributes))
+		const name = game.pokemonName(me)
+		if (await run(battle.damage(target.id, res.damage, sayResult(name, mv.name, res)))) {
+			if (res.recoil > 0) await run(battle.damage(me.id, res.recoil, `${name} is hit with recoil!`))
+			pendingMove = null; amount = null; menu = "main"
+		}
+	}
+	/** the opponent's turn (whichever party member's app gets there first plays it) */
+	let foeKey = ""
+	const playFoe = async (round: number, turn: number, actorId: string) => {
+		const foe = v?.enemies.find((x) => x.id === actorId)
+		if (!foe?.ai) return
+		const name = foe.trainerId ? nameOf(foe) : `The wild ${nameOf(foe)}`
+		const user = fighterOf(foe.speciesId, foe.ai.level, foe.ai.attributes)
+		const targets = allyTargets.filter((a) => a.hp.current > 0).map((a) => ({ id: a.id, name: nameOf(a), hp: a.hp.current, maxHp: a.hp.max, fighter: fighterOf(a.speciesId, a.level, a.attributes) }))
+		const choice = chooseFoeAction(foe.ai.moves, (id) => game.data?.moves.get(id), user, targets)
+		let r
+		if (!choice) r = await battle.autoFoeTurn(round, turn, actorId, null, [], `${name} is watching you closely.`)
+		else {
+			const t = targets.find((x) => x.id === choice.targetId)!
+			const res = resolveMove(choice.move, user, t.fighter)
+			const hits: { target: string, amount: number, note?: string }[] = res.hit && choice.move.damage ? [{ target: t.id, amount: res.damage }] : []
+			if (res.recoil > 0) hits.push({ target: foe.id, amount: res.recoil, note: `${nameOf(foe)} is hit with recoil!` })
+			const said = sayResult(name, choice.move.name, res) + (res.hit && !choice.move.damage ? ` ${t.name} is affected!` : "")
+			r = await battle.autoFoeTurn(round, turn, actorId, choice.moveId, hits, said)
+		}
+		if (r.error) { foeKey = ""; error = r.error }
+	}
+	$effect(() => {
+		if (!auto || !e || e.status !== "active" || !started || spectating || isDm || !myTrainer) return
+		const cur = currentEntry
+		if (!cur || cur.side !== "enemy" || waitingOn.length) return
+		const key = `${e.id}:${e.round}:${e.turn}:${cur.pokemonId}`
+		if (foeKey === key) return
+		const round = e.round, turn = e.turn
+		const timer = setTimeout(() => { foeKey = key; void playFoe(round, turn, cur.pokemonId) }, 900 + Math.random() * 700)
+		return () => clearTimeout(timer)
+	})
+	/** win / lose: the battle ends by itself (the server checks it really is over) */
+	let endKey = ""
+	$effect(() => {
+		if (!auto || !e || e.status !== "active" || !started || spectating || isDm || !myTrainer) return
+		const foesLeft = (v?.enemies ?? []).some((x) => !x.caught && !x.fled && alive(x))
+		const alliesLeft = (v?.allies ?? []).some((a) => a.available > 0 || a.active.some((p) => p.hp.current > 0))
+		if ((foesLeft && alliesLeft) || endKey === e.id || capture) return
+		const id = e.id
+		const timer = setTimeout(async () => { endKey = id; const r = await battle.autoEnd(false); if (r.error) endKey = "" }, 1200)
+		return () => clearTimeout(timer)
+	})
+
 	const dmHp = async (id: string, heal: boolean) => {
 		const n = hpInput[id]
 		if (!n) return
@@ -259,6 +338,7 @@
 		<div class="title">
 			<b>{e.title}</b>
 			{#if e.round > 0}<span class="px round">Round {e.round}</span>{/if}
+			{#if auto}<span class="px autotag" title="Explore battle: the dice and the opponents are automatic">🎲 Auto</span>{/if}
 			{#if e.status === "ended"}<span class="px over">Battle over</span>{/if}
 		</div>
 		{#if e.initiative.length}
@@ -549,28 +629,33 @@
 				{#if mv}
 					{@const s = moveSummary(mv, me)}
 					{@const eff = effectiveness(mv, target)}
-					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); useMove() }}>
+					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); if (auto) autoMove(); else useMove() }}>
 						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}{#if target && acOf(target.speciesId)} <small>(AC {acOf(target.speciesId)})</small>{/if} <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 						<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
 						{@render moveText(mv)}
 						{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
+						{#if auto}
+							<p class="mod">The dice are rolled for you.</p>
+						{:else}
 						<label>Damage rolled (0 for a miss; type effectiveness and recoil are worked out for you)
 							<!-- svelte-ignore a11y_autofocus -->
 							<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
 						</label>
-						{#if amount != null && amount > 0 && target && (isDm || knowsType(target.speciesId))}
+						{/if}
+						{#if !auto && amount != null && amount > 0 && target && (isDm || knowsType(target.speciesId))}
 							{@const dealt = effectiveDamage(amount, multOf(mv, target.speciesId))}
 							{@const rec = recoilDamage(dealt, recoilFraction(mv.description))}
 							<p class="mod">{nameOf(target)} takes <b>{dealt}</b>{#if rec > 0 && me} · recoil: <b>{rec}</b> to {game.pokemonName(me)}{/if}</p>
 						{:else if amount != null && amount > 0 && recoilFraction(mv.description) > 0}
 							<p class="mod">Recoil is applied for you.</p>
 						{/if}
-						<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || amount == null}>OK</button></div>
+						<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || (!auto && amount == null)}>{auto ? `Use ${mv.name}!` : "OK"}</button></div>
 					</form>
 				{/if}
 			{:else if capture}
 				<div class="prompt">
 					{#if capture.stage === "throw"}<p><b>{game.data?.items.get(capture.ball)?.name}, go!</b></p>
+					{:else if capture.stage === "roll" && auto}<p><b>Capture roll: {capture.roll}…</b></p>
 					{:else if capture.stage === "roll"}
 						<form onsubmit={(ev) => { ev.preventDefault(); submitCapture() }}>
 							<p><b>Make your capture roll at the table!</b></p>
@@ -655,6 +740,7 @@
 	.strip { background: var(--g-panel); border: 2px solid var(--g-edge); border-bottom: 0; border-radius: 6px 6px 0 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 	.title { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 	.round { font-size: 8px; color: var(--g-gold); }
+	.autotag { font-size: 8px; color: var(--g-mint, #7fe0b0); }
 	.over { font-size: 8px; color: var(--g-red); }
 	.init { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; overflow-x: auto; }
 	.init li { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 2px; background: var(--g-panel-2); border: 2px solid var(--g-edge); border-radius: 999px; white-space: nowrap; font-size: 13px; }

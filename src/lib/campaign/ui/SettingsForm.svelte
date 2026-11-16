@@ -27,6 +27,7 @@
 		<label><span class="px">…up to level</span><input type="number" min="2" max="20" bind:value={settings.milestoneLevel} /></label>
 		<label><span class="px">…and their Pokémon up to level (blank = by EXP)</span><input type="number" min="2" max="20" bind:value={settings.pokemonMilestoneLevel} /></label>
 	{/if}
+	<label class="check"><input type="checkbox" checked={settings.explore !== false} onchange={(e) => settings.explore = e.currentTarget.checked} /> <span>Players can go exploring (random paths, battles that run themselves)</span></label>
 	<label class="check"><input type="checkbox" bind:checked={settings.tradeApproval} /> <span>Trades between players need my approval</span></label>
 	<label class="check"><input type="checkbox" bind:checked={settings.includeFakemon} /> <span>Include Fakémon in encounters</span></label>
 	<button class="btn red">Save settings</button>
