@@ -32,6 +32,31 @@ export type Cost = "action" | "bonus" | "reaction"
 export const COST_LABEL: Record<Cost, string> = { action: "Action", bonus: "Bonus action", reaction: "Reaction" }
 /** A move's cost from its casting time ("1 action", "1 bonus action", "1 reaction", "1 action, recharge"…). */
 export const costOf = (time: string | undefined): Cost => /bonus/i.test(time ?? "") ? "bonus" : /reaction/i.test(time ?? "") ? "reaction" : "action"
+/** Using an item is an action unless its text says otherwise ("…may use a bonus action…", "…as a reaction…"). */
+export const itemCostOf = (description: string | string[] | undefined): Cost => {
+	const t = [description ?? []].flat().join(" ")
+	return /bonus action/i.test(t) ? "bonus" : /\b(as a|use (a|its|their)) reaction\b/i.test(t) ? "reaction" : "action"
+}
+
+/** Poke5e (5e rules) type effectiveness: vulnerable ×2, resistant ×½, immune ×0; no ×4 or ×¼. */
+export function typeMultiplier(raw: number | undefined): 0 | 0.5 | 1 | 2 {
+	if (raw == null) return 1
+	if (raw === 0) return 0
+	return raw > 1 ? 2 : raw < 1 ? 0.5 : 1
+}
+/** Damage after type effectiveness (halving rounds down). */
+export const effectiveDamage = (rolled: number, mult: number) => Math.max(0, Math.floor(Math.max(0, rolled) * mult))
+export const effectivenessNote = (mult: number) => mult === 0 ? "It had no effect!" : mult > 1 ? "It's super effective!" : mult < 1 ? "It's not very effective…" : ""
+/** Share of the damage dealt the user takes as recoil, read from the move's text ("a quarter of…", "half the…", "1/4"…). */
+export function recoilFraction(description: string[] | string | undefined): number {
+	const sentences = [description ?? []].flat().join(" ").split(/(?<=\.)\s+/).filter((x) => /recoil/i.test(x))
+	for (const t of sentences) {
+		if (/\b(half|1\/2)\b/i.test(t)) return 0.5
+		if (/\b(quarter|1\/4)\b/i.test(t)) return 0.25
+	}
+	return 0
+}
+export const recoilDamage = (dealt: number, fraction: number) => Math.floor(Math.max(0, dealt) * fraction)
 export type BattleView = { encounter: EncounterState, npcName: string | null, npcAvatar?: string | null, enemies: EnemyView[], allies: AllyView[] }
 export type CatchDcs = Record<string, { dc: number, auto: number, override: boolean }>
 

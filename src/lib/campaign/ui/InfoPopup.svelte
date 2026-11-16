@@ -39,6 +39,12 @@
 	const use = async () => {
 		if (!item) return
 		busy = true
+		// in battle: using an item spends the Pokémon's action (or bonus action / reaction if the item says so)
+		const before = current?.kind === "item" ? current.beforeUse : undefined
+		if (before) {
+			const err = await before()
+			if (err) { useMsg = err; busy = false; return }
+		}
 		const t = fx.targetsPokemon ? target : null
 		const p = t ? game.trainer?.pokemon[t] : undefined
 		const amount = fx.healFixed === "full" ? (p?.hp.max ?? 0) : fx.healFixed ?? (fx.healDice ? heal ?? 0 : 0)

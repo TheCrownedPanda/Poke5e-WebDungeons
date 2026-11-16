@@ -2,7 +2,7 @@
 // rules and credits in an in-app reference overlay. Nothing navigates away or opens a new tab.
 export type PopupTarget =
 	| { kind: "species", id: string }
-	| { kind: "item", id: string, usable?: boolean }
+	| { kind: "item", id: string, usable?: boolean, beforeUse?: () => Promise<string | null> }
 	| { kind: "move", id: string }
 	| { kind: "ability", id: string }
 	| { kind: "reference", path: string, title: string }

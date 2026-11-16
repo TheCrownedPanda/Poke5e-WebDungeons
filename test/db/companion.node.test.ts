@@ -601,8 +601,10 @@ describe("battles (phase 7) and owner requests", () => {
 		await dm.from("campaign_encounters").update({ reveal: { hp: false, level: true, moves: false } }).eq("id", enc)
 	})
 
-	test("players report damage only against opponents and cannot heal them; fainting is recorded", async () => {
-		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: mistyMon, _amount: 5 })).error).not.toBeNull()
+	test("players report damage against opponents (and recoil on their own Pokémon) but cannot heal; fainting is recorded", async () => {
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: ashMon, _amount: 5 })).error).not.toBeNull() // another player's Pokémon
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: mistyMon, _amount: -5 })).error).not.toBeNull() // no self-healing here
+		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: mistyMon, _amount: 0, _note: "Recoil!" })).error).toBeNull() // recoil on your own Pokémon
 		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: -5 })).error).not.toBeNull()
 		expect((await misty.rpc("encounter_damage", { _encounter: enc, _target: wildIds[1], _amount: 25 })).data).toBe(0)
 		const e = (await dm.from("campaign_encounters").select("defeated, log").eq("id", enc).single()).data!

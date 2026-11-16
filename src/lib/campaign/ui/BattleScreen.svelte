@@ -2,7 +2,8 @@
 	// Pokémon-games-style battle screen, live for every participant. Players roll at the table and type totals;
 	// the app shows modifiers and hints but never does the player's maths. The DM gets the controls.
 	import { defensiveMultipliers } from "@auroratide/pokemon-types"
-	import { battle, costOf, COST_LABEL, hasHp, initiativeMod, initiativeOrder, type Cost, type EnemyView } from "../battle.svelte"
+	import { battle, costOf, COST_LABEL, effectiveDamage, effectivenessNote, hasHp, initiativeMod, initiativeOrder, itemCostOf, recoilDamage, recoilFraction, typeMultiplier, type Cost, type EnemyView } from "../battle.svelte"
+	import type { MoveData } from "../gameData"
 	import type { KnownMove, OwnedPokemon } from "../types"
 	import { game } from "../store.svelte"
 	import { popup } from "../popup.svelte"
@@ -127,15 +128,31 @@
 		return p ? spriteOf(game.species(p.speciesId), p.shiny) : "/missingno.png"
 	}
 	/** Poke5e: vulnerable ×2, resistant ×½, immune, no double weakness (5e rules). The player applies it. */
-	const effectiveness = (moveType: string, foe: { speciesId: string } | undefined) => {
-		if (foe && !knowsType(foe.speciesId)) return { label: "Type unknown: first time meeting this Pokémon", tone: "unknown" }
-		const types = foe ? game.species(foe.speciesId)?.type ?? [] : []
-		if (!types.length) return null
-		const m = defensiveMultipliers(types as Parameters<typeof defensiveMultipliers>[0])[moveType as keyof ReturnType<typeof defensiveMultipliers>]
-		if (m === 0) return { label: "Immune: no damage", tone: "immune" }
-		if (m > 1) return { label: "Vulnerable: double the damage", tone: "super" }
-		if (m < 1) return { label: "Resistant: half the damage", tone: "weak" }
+	/** ×2 / ×½ / ×0 for a damaging move against a species (1 for status moves or unknown species) */
+	const multOf = (mv: MoveData | undefined, speciesId: string | undefined): number => {
+		const types = speciesId ? game.species(speciesId)?.type ?? [] : []
+		if (!mv?.damage || !types.length) return 1
+		return typeMultiplier(defensiveMultipliers(types as Parameters<typeof defensiveMultipliers>[0])[mv.type as keyof ReturnType<typeof defensiveMultipliers>])
+	}
+	/** what the prompt says about type effectiveness (it is applied automatically either way) */
+	const effectiveness = (mv: MoveData, foe: { speciesId: string } | undefined) => {
+		if (!mv.damage) return null
+		if (foe && !knowsType(foe.speciesId)) return { label: "Type unknown: first time meeting this Pokémon. Effectiveness is applied for you.", tone: "unknown" }
+		const m = multOf(mv, foe?.speciesId)
+		if (m === 0) return { label: "Immune: it will take no damage", tone: "immune" }
+		if (m > 1) return { label: "Vulnerable: damage is doubled for you", tone: "super" }
+		if (m < 1) return { label: "Resistant: damage is halved for you", tone: "weak" }
 		return null
+	}
+	/** Applies a hit: type effectiveness on the rolled damage, then any recoil to the attacker (from the move's text). */
+	const resolveHit = async (attacker: { id: string, name: string }, mv: MoveData | undefined, moveId: string, rolled: number, foe: { id: string, speciesId: string }) => {
+		const mult = multOf(mv, foe.speciesId)
+		const dealt = effectiveDamage(rolled, mult)
+		const said = rolled > 0 ? effectivenessNote(mult) : ""
+		if (!await run(battle.damage(foe.id, dealt, `${attacker.name} used ${mv?.name ?? moveId}!${said ? ` ${said}` : ""}`))) return false
+		const recoil = recoilDamage(dealt, recoilFraction(mv?.description))
+		if (recoil > 0) await run(battle.damage(attacker.id, recoil, `${attacker.name} is hit with recoil!`))
+		return true
 	}
 
 	const run = async (p: Promise<{ error?: string }>) => {
@@ -154,7 +171,7 @@
 		const mv = game.data?.moves.get(pendingMove)
 		const known = me.moves.find((m) => m.moveId === pendingMove)
 		if (mv && known && known.ppUsed < mv.pp) game.updatePokemon({ ...me, moves: me.moves.map((m) => m.moveId === pendingMove ? { ...m, ppUsed: m.ppUsed + 1 } : m) })
-		if (await run(battle.damage(target.id, Math.max(0, amount), `${nameOf(me)} used ${mv?.name ?? pendingMove}!`))) {
+		if (await resolveHit({ id: me.id, name: game.pokemonName(me) }, mv, pendingMove, amount, target)) {
 			pendingMove = null; amount = null; menu = "main"
 		}
 	}
@@ -194,14 +211,14 @@
 		if (!await spend(acting.id, acting.moves ?? [], moveCost(pendingMove))) return
 		const mv = game.data?.moves.get(pendingMove)
 		await battle.spendPpFor(acting.id, pendingMove)
-		if (await run(battle.damage(allyTarget.id, Math.max(0, amount), `${nameOf(acting)} used ${mv?.name ?? pendingMove}!`))) {
+		if (await resolveHit({ id: acting.id, name: nameOf(acting) }, mv, pendingMove, amount, allyTarget)) {
 			pendingMove = null; amount = null; menu = "main"
 		}
 	}
 	const dmUseItem = async () => {
 		if (!dmItem) return
-		if (acting && !await spend(acting.id, acting.moves ?? [], "action")) return
 		const it = game.data?.items.get(dmItem.itemId)
+		if (acting && !await spend(acting.id, acting.moves ?? [], itemCostOf(it?.description))) return
 		const fx = itemEffect(it)
 		const t = npcParty.find((x) => x.id === dmItem!.target)
 		const amt = fx.healFixed === "full" ? (t && hasHp(t.hp) ? t.hp.max : 999) : fx.healFixed ?? (fx.healDice ? dmItem.heal ?? 0 : 0)
@@ -379,7 +396,7 @@
 					{@const mv = game.data?.moves.get(pendingMove)}
 					{#if mv}
 						{@const s = moveSummary(mv, actingMon)}
-						{@const eff = effectiveness(mv.type, allyTarget)}
+						{@const eff = effectiveness(mv, allyTarget)}
 						<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); dmUseMove() }}>
 							<p><b>{nameOf(acting)}: {mv.name}</b> <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 							<div class="chips">
@@ -390,10 +407,17 @@
 							<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
 							{@render moveText(mv)}
 							{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
-							<label>Damage dealt to {allyTarget ? nameOf(allyTarget) : "?"}{#if allyTarget && acOf(allyTarget.speciesId)} (AC {acOf(allyTarget.speciesId)}){/if} (0 for a miss)
+							<label>Damage rolled against {allyTarget ? nameOf(allyTarget) : "?"}{#if allyTarget && acOf(allyTarget.speciesId)} (AC {acOf(allyTarget.speciesId)}){/if} (0 for a miss)
 								<!-- svelte-ignore a11y_autofocus -->
 								<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
 							</label>
+							{#if amount != null && amount > 0 && allyTarget && (isDm || knowsType(allyTarget.speciesId))}
+								{@const dealt = effectiveDamage(amount, multOf(mv, allyTarget.speciesId))}
+								{@const rec = recoilDamage(dealt, recoilFraction(mv.description))}
+								<p class="mod">{nameOf(allyTarget)} takes <b>{dealt}</b>{#if rec > 0 && acting} · recoil: <b>{rec}</b> to {nameOf(acting)}{/if}</p>
+							{:else if amount != null && amount > 0 && recoilFraction(mv.description) > 0}
+								<p class="mod">Recoil is applied for you.</p>
+							{/if}
 							<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || amount == null || !allyTarget}>OK</button></div>
 						</form>
 					{/if}
@@ -524,16 +548,23 @@
 				{@const mv = game.data?.moves.get(pendingMove)}
 				{#if mv}
 					{@const s = moveSummary(mv, me)}
-					{@const eff = effectiveness(mv.type, target)}
+					{@const eff = effectiveness(mv, target)}
 					<form class="prompt" onsubmit={(ev) => { ev.preventDefault(); useMove() }}>
 						<p><b>{mv.name}</b> → {target ? nameOf(target) : "?"}{#if target && acOf(target.speciesId)} <small>(AC {acOf(target.speciesId)})</small>{/if} <button type="button" class="linkish" onclick={() => popup.open({ kind: "move", id: mv.id })}>Details</button></p>
 						<p class="mod">{#if s.toHit != null}To hit: <b>+{s.toHit}</b>{/if}{#if s.saveDc != null}Save: <b>DC {s.saveDc} {s.saveAttribute?.toUpperCase()}</b>{/if}{#if s.damage} · Damage: <b>{s.damage}</b>{/if}</p>
 						{@render moveText(mv)}
 						{#if eff}<p class="eff {eff.tone}">{eff.label}</p>{/if}
-						<label>Damage dealt (do the maths at the table; 0 for a miss)
+						<label>Damage rolled (0 for a miss; type effectiveness and recoil are worked out for you)
 							<!-- svelte-ignore a11y_autofocus -->
 							<input type="number" min="0" inputmode="numeric" bind:value={amount} required autofocus />
 						</label>
+						{#if amount != null && amount > 0 && target && (isDm || knowsType(target.speciesId))}
+							{@const dealt = effectiveDamage(amount, multOf(mv, target.speciesId))}
+							{@const rec = recoilDamage(dealt, recoilFraction(mv.description))}
+							<p class="mod">{nameOf(target)} takes <b>{dealt}</b>{#if rec > 0 && me} · recoil: <b>{rec}</b> to {game.pokemonName(me)}{/if}</p>
+						{:else if amount != null && amount > 0 && recoilFraction(mv.description) > 0}
+							<p class="mod">Recoil is applied for you.</p>
+						{/if}
 						<div class="pair"><button type="button" class="btn ghost" onclick={() => { pendingMove = null; amount = null }}>Back</button><button class="btn mint" disabled={busy || amount == null}>OK</button></div>
 					</form>
 				{/if}
@@ -596,7 +627,8 @@
 						{/each}
 					{/if}
 					{#each medicine as m (m.itemId)}
-						<button class="btn ghost" onclick={() => popup.open({ kind: "item", id: m.itemId })}>{game.data?.items.get(m.itemId)?.name} ×{m.quantity}</button>
+						{@const c = itemCostOf(game.data?.items.get(m.itemId)?.description)}
+						<button class="btn ghost" disabled={!!me && usedOf(me.id).includes(c)} onclick={() => popup.open({ kind: "item", id: m.itemId, beforeUse: me ? async () => (await battle.act(me!.id, c, bonusLeftAfter(me!.id, me!.moves, c))).error ?? null : undefined })}>{game.data?.items.get(m.itemId)?.name} ×{m.quantity} <small class="cost {c}">{COST_LABEL[c]}</small></button>
 					{/each}
 					{#if !balls.length && !medicine.length}<p class="muted">Nothing usable in your bag.</p>{/if}
 				</div>
