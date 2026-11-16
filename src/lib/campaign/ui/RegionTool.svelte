@@ -10,6 +10,7 @@
 		type Region, type RegionSize, type Route, type Tile,
 	} from "../region/region"
 	import { drawRegion, drawTile } from "../region/render"
+	import { world } from "../world.svelte"
 
 	type Saved = { id: string, name: string, size: string, seed: string, width: number, height: number, updated_at: string }
 	type Tool = "look" | "paint" | "fill" | "move" | "add"
@@ -221,6 +222,20 @@
 			{#if region}<button class="btn mint" disabled={busy || (!dirty && !!savedId)} onclick={save}>{savedId ? (dirty ? "Save changes" : "Saved") : "Save region"}</button>{/if}
 		</div>
 		{#if msg}<p class="msg">{msg}</p>{/if}
+		<div class="live">
+			{#if world.regionId}
+				<span>🧭 Open for players: <b>{saved.find((x) => x.id === world.regionId)?.name ?? world.region?.name ?? "a region"}</b></span>
+				<label>Wild Pokémon chance per step in grass / caves / swamp
+					<span class="rate"><input type="number" min="0" max="100" value={world.encounterRate} onchange={(ev) => world.setRate(Number(ev.currentTarget.value))} />%</span>
+				</label>
+				<button class="btn ghost sm" onclick={() => world.setActive(null)}>Close the region</button>
+			{:else}
+				<span class="hint">No region is open for players. Save one, then open it.</span>
+			{/if}
+			{#if savedId && savedId !== world.regionId}
+				<button class="btn gold sm" disabled={dirty} title={dirty ? "Save your changes first" : ""} onclick={async () => { msg = await world.setActive(savedId) ?? "Players can now open 🧭 World." }}>🧭 Open this region for players</button>
+			{/if}
+		</div>
 		{#if saved.length}
 			<ul class="saved">
 				{#each saved as s (s.id)}
@@ -333,6 +348,9 @@
 	.seed { display: flex; gap: 4px; }
 	.seed input { width: 110px; }
 	.msg { margin: 8px 0 0; color: var(--g-gold); }
+	.live { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; padding: 8px 10px; border: 2px dashed var(--g-edge); border-radius: 4px; }
+	.live label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--g-muted); }
+	.rate input { width: 60px; }
 	.saved { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 	.saved li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--g-edge); border-radius: 4px; background: var(--g-panel-2); }
 	.saved li.on { border-color: var(--g-gold); }

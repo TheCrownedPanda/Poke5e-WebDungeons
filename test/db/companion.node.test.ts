@@ -1117,3 +1117,58 @@ describe("deleting NPCs", () => {
 		expect((await dm.from("campaign_trainers").select("id").in("id", [busy, spare])).data!.map((r) => r.id)).toEqual([busy])
 	})
 })
+
+describe("overworld (stage 3)", () => {
+	// a tiny 20×20 test region: grass inside a tree border, tall grass at (10,11), water at (12,10); home town around (10,10)
+	const W = 20
+	const tiles = Array.from({ length: W * W }, (_v, i) => {
+		const x = i % W, y = Math.floor(i / W)
+		if (x === 0 || y === 0 || x === W - 1 || y === W - 1) return "F"
+		if (x === 10 && y === 11) return "T"
+		if (x === 12 && y === 10) return "W"
+		return "G"
+	}).join("")
+	let regionId: string
+	const wildMon = { species_id: "pidgey", level: 3, hp_max: 15, attributes: { str: 8, dex: 14, con: 10, int: 6, wis: 10, cha: 8 }, nature: "Hardy", ability_id: "keen-eye", moves: [{ moveId: "tackle", ppUsed: 0 }] }
+
+	beforeAll(async () => {
+		regionId = (await dm.from("campaign_regions").insert({ campaign_id: campaignId, name: "Test Isle", seed: "t", width: W, height: W, tiles,
+			meta: { towns: [{ id: "town-0", name: "Home", x: 8, y: 8, w: 4, h: 3, order: 0, gym: false, league: false }], routes: [] } }).select("id").single()).data!.id
+	})
+
+	test("players can't open a region; entering needs one open; you start at the home town", async () => {
+		expect((await misty.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId })).error).not.toBeNull()
+		expect((await misty.rpc("world_enter", { _trainer: mistyTrainer })).error?.message).toMatch(/hasn't opened/)
+		expect((await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10 })).error).toBeNull()
+		const pos = (await misty.rpc("world_enter", { _trainer: mistyTrainer })).data
+		expect(pos).toMatchObject({ x: 10, y: 10, region_id: regionId })
+		expect((await misty.rpc("world_enter", { _trainer: ashTrainer })).error).not.toBeNull()
+		expect((await outsider.from("campaign_world_positions").select("x").eq("trainer_id", mistyTrainer)).data).toHaveLength(0)
+		expect((await ash.from("campaign_world_positions").select("x").eq("trainer_id", mistyTrainer)).data).toHaveLength(1) // everyone sees everyone
+	})
+
+	test("one step at a time, onto walkable tiles only", async () => {
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 12, _y: 10, _facing: "right" })).error?.message).toMatch(/One step/)
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 11, _y: 10, _facing: "right" })).data).toBe("G")
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 12, _y: 10, _facing: "right" })).error?.message).toMatch(/Blocked/)
+		expect((await ash.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "left" })).error).not.toBeNull()
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "left" })).error).toBeNull()
+	})
+
+	test("wild Pokémon only jump out in tall grass, and open a live battle; no walking or second encounter while battling", async () => {
+		const args = { _trainer: mistyTrainer, _pokemon: wildMon, _title: "Wild Pidgey · Route 1", _biome: "field" }
+		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/Nothing can jump out/)
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 11, _facing: "down" })).data).toBe("T")
+		expect((await misty.rpc("world_wild_encounter", { ...args, _pokemon: { ...wildMon, species_id: "not-a-mon" } })).error).not.toBeNull()
+		const { data: id, error } = await misty.rpc("world_wild_encounter", args)
+		expect(error).toBeNull()
+		const e = (await dm.from("campaign_encounters").select("status, kind, participants, title").eq("id", id).single()).data!
+		expect(e).toMatchObject({ status: "active", kind: "wild", participants: [mistyTrainer], title: "Wild Pidgey · Route 1" })
+		expect((await dm.from("campaign_pokemon").select("species_id, trainer_id").eq("encounter_id", id)).data).toEqual([{ species_id: "pidgey", trainer_id: null }])
+		expect((await misty.rpc("world_wild_encounter", args)).error?.message).toMatch(/already in a battle/)
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error?.message).toMatch(/in a battle/)
+		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error).toBeNull()
+		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
+	})
+})
