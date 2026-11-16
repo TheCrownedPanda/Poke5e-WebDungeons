@@ -76,6 +76,10 @@ export type CampaignSettings = {
 	edition: "2018" | "2024",
 	/** Explore (random-path adventures) for players; on unless the DM switches it off */
 	explore?: boolean,
+	/** biomes players may explore (empty / missing = any) */
+	exploreBiomes?: string[],
+	/** steps in a journey (missing = no limit) */
+	exploreSteps?: number | null,
 }
 
 export const DEFAULT_SETTINGS: CampaignSettings = {

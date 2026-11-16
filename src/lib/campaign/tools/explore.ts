@@ -7,11 +7,14 @@ import type { OwnedPokemon } from "../types"
 import { experienceAwarded, experienceBudget, type Difficulty } from "./generator"
 import { buildNpcTeam, rollPrizeMoney } from "./encounterBuild"
 import { ARCHETYPES, archetypeSprites } from "./trainerArchetypes"
-import { normalize } from "./loot"
+import { buildCategories, itemThemes, normalize, rarityRank, BIOME_THEMES } from "./loot"
+import type { ItemFolder } from "../gameData"
 
 export type Dir = "left" | "forward" | "right"
-export type PathKind = "wild" | "trainer" | "shop" | "trader" | "center" | "item"
-export type Path = { dir: Dir, hint: string, kind: PathKind }
+export type PathKind = "wild" | "trainer" | "shop" | "trader" | "center" | "item" | "nothing"
+/** speciesId + clue: a wild path (or an empty one on its trail) knows which Pokémon is near, for the hints */
+export type Path = { dir: Dir, hint: string, kind: PathKind, speciesId?: string, clue?: number }
+export type Trail = { speciesId: string, clue: number }
 export type PartyMember = {
 	trainerId: string, name: string, avatar: string | null, icon: string | null, level: number,
 	party: { speciesId: string, level: number, shiny: boolean, hp: number, hpMax: number }[],
@@ -19,11 +22,11 @@ export type PartyMember = {
 
 export const DIRS: Dir[] = ["left", "forward", "right"]
 export const DIR_LABEL: Record<Dir, string> = { left: "Left", forward: "Straight on", right: "Right" }
-export const KIND_LABEL: Record<PathKind, string> = { wild: "Wild Pokémon", trainer: "Trainer", shop: "Shop", trader: "Trader", center: "Pokémon Center", item: "Item" }
+export const KIND_LABEL: Record<PathKind, string> = { wild: "Wild Pokémon", trainer: "Trainer", shop: "Shop", trader: "Trader", center: "Pokémon Center", item: "Item", nothing: "Nothing here" }
 
-const WEIGHTS: [PathKind, number][] = [["wild", 38], ["trainer", 20], ["item", 12], ["center", 10], ["shop", 10], ["trader", 10]]
-const HINTS: Record<PathKind, string[]> = {
-	wild: ["Tall grass rustles…", "Something moves in the bushes.", "A cry echoes nearby.", "Fresh tracks in the dirt.", "Leaves are shaking up ahead."],
+/** how often each thing is down a path (traders are rare; many paths lead nowhere) */
+export const WEIGHTS: [PathKind, number][] = [["wild", 32], ["nothing", 24], ["trainer", 16], ["item", 10], ["center", 7], ["shop", 7], ["trader", 3]]
+const HINTS: Record<Exclude<PathKind, "wild" | "nothing">, string[]> = {
 	trainer: ["Footsteps up ahead.", "Someone is whistling a battle tune.", "A figure waits on the trail.", "You hear a Poké Ball click open.", "Someone shouts: \"Hey, you!\""],
 	shop: ["A sign with a Poké Ball on it.", "A little stall by the path.", "Someone is calling out prices."],
 	trader: ["A traveller waves you over.", "Someone is calling \"Trades! Fair trades!\"", "A Pokémon fan with a big backpack."],
@@ -31,7 +34,40 @@ const HINTS: Record<PathKind, string[]> = {
 	item: ["Something glints on the ground.", "A backpack lies abandoned.", "There's a sparkle in the grass.", "A crate sits by the path."],
 }
 /** some paths only give a vague hint */
-const VAGUE = ["The path winds on quietly.", "It's hard to see what's ahead.", "A narrow, overgrown trail.", "Fog hangs over this way.", "The trail dips out of sight."]
+const VAGUE = ["The path winds on quietly.", "It's hard to see what's ahead.", "A narrow, overgrown trail.", "Fog hangs over this way.", "The trail dips out of sight.", "Birds are singing this way."]
+export const NOTHING_TITLES = ["The path is quiet. Nothing here.", "Just a peaceful stretch of trail.", "A dead end… you double back.", "Nothing but a nice view."]
+
+// ---------------------------------------------------------------- clues: vague at first, clearer the closer you get
+const SOUNDS: Record<string, string> = {
+	bug: "A faint buzzing comes from the grass.", water: "Something splashes nearby.", flying: "Wings flap somewhere overhead.",
+	electric: "The air crackles a little.", fire: "You smell smoke.", ground: "The ground looks freshly dug up.", rock: "Pebbles tumble down a slope.",
+	ghost: "A chill runs down your spine.", grass: "Leaves rustle, but there's no wind.", poison: "A sour smell hangs in the air.",
+	psychic: "You get the feeling you're being watched.", ice: "It's suddenly colder this way.", dark: "Something watches from the shadows.",
+	fighting: "You hear thumping, like something training.", dragon: "A low rumble echoes…", steel: "Metal clinks somewhere ahead.",
+	fairy: "A soft sparkle drifts through the air.", normal: "There is rustling in the grass.",
+}
+const COLOURS: Record<string, string> = {
+	bug: "green", grass: "green", water: "blue", fire: "red", electric: "yellow", poison: "purple", ground: "brown", rock: "grey",
+	ice: "pale blue", ghost: "shadowy", psychic: "pink", dark: "dark", steel: "shiny metal", fairy: "pink", dragon: "scaly", fighting: "muscular",
+	flying: "feathered", normal: "furry",
+}
+const SIZES: Record<string, string> = { tiny: "tiny", small: "small", medium: "mid-sized", large: "large", huge: "huge", gargantuan: "gigantic" }
+type ClueSpecies = Pick<SpeciesData, "name" | "type" | "size"> & { description?: string }
+
+/** A hint about a Pokémon nearby: 0 a sound or smell · 1 size and colour · 2 what kind of thing it is · 3 up close. */
+export function clueHint(sp: ClueSpecies, level: number, known = false, rng: Rng = Math.random): string {
+	const type = sp.type[0] ?? "normal"
+	const desc = sp.description ?? ""
+	if (level <= 0) return rng() < 0.5 ? SOUNDS[type] ?? SOUNDS.normal : "There is rustling in the grass."
+	if (level === 1) return `You see a ${SIZES[sp.size?.toLowerCase()] ?? "small"}, ${COLOURS[type] ?? "strange"} creature moving.`
+	if (level === 2) {
+		const kind = desc.match(/^The ([\w' -]+?) Pokémon\b/i)?.[1]
+		return kind ? `It looks like some kind of ${kind.toLowerCase()}…` : `It looks like a ${type}-type Pokémon…`
+	}
+	if (known) return `It's a ${sp.name}!`
+	const detail = desc.replace(/^The [^.]*Pokémon\.\s*/i, "").split(/(?<=\.)\s+/)[0]?.replace(/\b(it|its)\b/gi, (w) => w.toLowerCase())
+	return detail ? `Up close: ${detail.length > 130 ? detail.slice(0, 127) + "…" : detail}` : `It's a ${COLOURS[type] ?? ""} Pokémon you don't know.`
+}
 
 function weighted<T>(items: [T, number][], rng: Rng): T {
 	const total = items.reduce((s, [, w]) => s + w, 0)
@@ -40,13 +76,44 @@ function weighted<T>(items: [T, number][], rng: Rng): T {
 	return items[items.length - 1][0]
 }
 
-/** Three ways on; services (shop / trader / center) don't repeat at one fork and the Center doesn't show up at the very start. */
-export function rollPaths(step: number, rng: Rng = Math.random): Path[] {
+export type ForkOptions = {
+	/** the trail the party is on (from an empty path that was close to something) */
+	trail?: Trail | null,
+	/** the Pokémon a fresh wild path would lead to (rolled for the party) */
+	lead?: () => ClueSpecies & { id: string } | undefined,
+	species?: (id: string) => ClueSpecies | undefined,
+	/** has the party seen / caught this species (then up close it's named) */
+	known?: (id: string) => boolean,
+}
+
+/**
+ * Three ways on. Services don't repeat at one fork, no Center at the very start. Paths can lead nowhere; wild paths
+ * know their Pokémon and hint at it. On a trail, one path follows it with a clearer clue: it may be the Pokémon at
+ * last (likelier the closer you are; always by the fourth clue) or another empty stretch, one clue closer.
+ */
+export function rollPaths(step: number, rng: Rng = Math.random, o: ForkOptions = {}): Path[] {
 	const used = new Set<PathKind>()
-	return DIRS.map((dir) => {
+	const trailSp = o.trail ? o.species?.(o.trail.speciesId) : undefined
+	const trailDir = trailSp ? DIRS[Math.floor(rng() * 3)] : null
+	return DIRS.map((dir): Path => {
+		if (dir === trailDir && o.trail && trailSp) {
+			const clue = Math.min(3, o.trail.clue + 1)
+			const found = clue >= 3 || rng() < 0.25 + 0.2 * clue
+			return { dir, kind: found ? "wild" : "nothing", speciesId: o.trail.speciesId, clue, hint: clueHint(trailSp, clue, o.known?.(o.trail.speciesId), rng) }
+		}
 		const pool = WEIGHTS.filter(([k]) => !(["shop", "trader", "center"].includes(k) && used.has(k)) && !(k === "center" && step < 2))
 		const kind = weighted(pool, rng)
 		used.add(kind)
+		if (kind === "wild" || (kind === "nothing" && rng() < 0.4)) {
+			const sp = o.lead?.()
+			if (sp) {
+				// a fresh sign of a Pokémon: it's right there, or it's only the start of a trail
+				const k: PathKind = kind === "wild" && rng() < 0.6 ? "wild" : "nothing"
+				return { dir, kind: k, speciesId: sp.id, clue: 0, hint: clueHint(sp, 0, false, rng) }
+			}
+		}
+		if (kind === "wild") return { dir, kind, hint: "There is rustling in the grass." }
+		if (kind === "nothing") return { dir, kind, hint: pick(VAGUE, rng) }
 		return { dir, kind, hint: rng() < 0.25 ? pick(VAGUE, rng) : pick(HINTS[kind], rng) }
 	})
 }
@@ -76,7 +143,7 @@ export function biomePool(all: SpeciesData[], biome: string): SpeciesData[] {
 }
 
 /** Wild Pokémon: about one per trainer, levels around the party's, species picked to fit the XP budget. */
-export function rollWild(all: SpeciesData[], party: PartyMember[], biome: string, step: number, rng: Rng = Math.random, shinyOdds = 100): OwnedPokemon[] {
+export function rollWild(all: SpeciesData[], party: PartyMember[], biome: string, step: number, rng: Rng = Math.random, shinyOdds = 100, lead?: SpeciesData): OwnedPokemon[] {
 	const pool = biomePool(all, biome)
 	const avg = avgPartyLevel(party)
 	const budget = budgetFor(party, difficultyAt(step, rng))
@@ -87,7 +154,7 @@ export function rollWild(all: SpeciesData[], party: PartyMember[], biome: string
 		const level = clampLevel(avg - 2 + Math.floor(rng() * 3))
 		const fits = pool.filter((s) => s.minLevel <= level && experienceAwarded(level, s.sr) <= per * 1.2)
 		const decent = fits.filter((s) => experienceAwarded(level, s.sr) >= per * 0.3)
-		const choice = decent.length ? pick(decent, rng) : fits.length ? pick(fits, rng)
+		const choice = i === 0 && lead ? lead : decent.length ? pick(decent, rng) : fits.length ? pick(fits, rng)
 			: [...pool].filter((s) => s.minLevel <= level).sort((a, b) => a.sr - b.sr)[0] ?? pool[0]
 		out.push(rollPokemon(choice, Math.max(level, choice.minLevel), { rng, shinyOdds }))
 	}
@@ -163,4 +230,35 @@ export const BIOME_EMOJI: Record<string, string> = {
 	forest: "🌲", jungle: "🌴", woodland: "🌳", field: "🌾", grassland: "🌾", city: "🏙", industrial: "🏭", volcano: "🌋", cave: "🪨",
 	mountain: "⛰", desert: "🏜", badland: "🏜", pond: "💧", lake: "💧", river: "🌊", riverside: "🌊", beach: "🏖", ocean: "🌊", reef: "🐚",
 	"polar-sea": "🧊", abyss: "🌑", swamp: "🍄", glacier: "🧊", tundra: "❄", ruin: "🏛",
+}
+
+// ---------------------------------------------------------------- drops
+let dropCache: { items: Map<string, ItemData>, list: { item: ItemData, themes: Set<string> }[] } | null = null
+/** everyday items (common / uncommon, no TMs or key items) with their themes (water, fire, grass, rock…) */
+function dropPool(items: Map<string, ItemData>, folders: ItemFolder[]) {
+	if (dropCache?.items === items) return dropCache.list
+	const cats = buildCategories(folders, [...items.values()])
+	const list = [...items.values()].filter((i) => !i.move && Number(i.cost) > 0 && Number(i.cost) <= 5000 && rarityRank(i.rarity) <= 1 && !/key|tm|hm|mega|z-crystal|memory/i.test(i.type ?? "") && !/memory disc|\bkit\b|lemonade|soda|fresh water/i.test(i.name))
+		.map((item) => { const m = cats.categoryMeta.get(item.folder ?? "none"); return { item, themes: itemThemes(item.name, m?.group ?? "", m?.label ?? "") } })
+		.filter((x) => x.themes.size > 0 && !(x.themes.size === 1 && x.themes.has("shop")))
+	dropCache = { items, list }
+	return list
+}
+/**
+ * Items the wild Pokémon will drop when beaten (about 2 in 5 do): something that fits where you are or what the
+ * Pokémon is (a water type by the lake → a Mystic Water or berries…). [{ index, itemId, quantity }]
+ */
+export function rollDrops(mons: { speciesId: string }[], species: (id: string) => SpeciesData | undefined, items: Map<string, ItemData>, folders: ItemFolder[], biome: string, rng: Rng = Math.random) {
+	const pool = dropPool(items, folders)
+	const out: { index: number, itemId: string, quantity: number }[] = []
+	mons.forEach((m, index) => {
+		if (rng() >= 0.4) return
+		const wanted = new Set([...(BIOME_THEMES[biome] ?? []), ...(species(m.speciesId)?.type ?? [])])
+		const fit = pool.filter((x) => [...x.themes].some((t) => wanted.has(t)))
+		const from = fit.length ? fit : pool.filter((x) => x.themes.has("grass"))
+		if (!from.length) return
+		const it = pick(from, rng).item
+		out.push({ index, itemId: it.id, quantity: Number(it.cost) <= 300 && rng() < 0.3 ? 2 : 1 })
+	})
+	return out
 }

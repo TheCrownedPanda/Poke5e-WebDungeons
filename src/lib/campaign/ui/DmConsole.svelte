@@ -21,6 +21,7 @@
 	import ShopApp from "./ShopApp.svelte"
 	import LootApp from "./LootApp.svelte"
 	import CustomSpeciesEditor from "./CustomSpeciesEditor.svelte"
+	import HeldPokemon from "./HeldPokemon.svelte"
 	const runBattle = async (id: string) => { await battle.open(id) }
 
 	let tab = $state<"campaign" | "encounters" | "shop" | "species" | "import">("campaign")
@@ -206,6 +207,8 @@
 <div class="console">
 	{#if c.error}<p class="msg error">{c.error}</p>{/if}
 	{#if message}<p class="msg" class:error={!/saved|Awarded|Healed|Gave/.test(message)}>{message}</p>{/if}
+
+	<HeldPokemon />
 
 	<!-- Trainers -->
 	<section class="panel trainers">

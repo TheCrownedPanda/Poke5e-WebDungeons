@@ -1299,3 +1299,78 @@ describe("explore (random-path adventures)", () => {
 		expect((await ash.from("campaign_expeditions").select("status").eq("id", x2).single()).data!.status).toBe("ended")
 	})
 })
+
+describe("explore: DM limits, empty paths with trails, drops", () => {
+	const ATTR = { str: 10, dex: 12, con: 10, int: 6, wis: 10, cha: 8 }
+	const mon = (species_id = "caterpie", level = 2) => ({ species_id, level, hp_max: 12, attributes: ATTR, nature: "Calm", ability_id: "shield-dust", moves: [{ moveId: "tackle", ppUsed: 0 }] })
+	const one = (kind: string, extra: Record<string, unknown> = {}) => [{ dir: "left", hint: "There is rustling in the grass.", kind, ...extra }]
+	let settings: Record<string, unknown>
+
+	beforeAll(async () => {
+		await service.from("campaign_pokemon").update({ hp_current: 20 }).in("id", [ashMon, mistyMon])
+		settings = (await service.from("campaigns").select("settings").eq("id", campaignId).single()).data!.settings
+	})
+	afterAll(async () => {
+		await service.from("campaigns").update({ settings: { ...settings, exploreBiomes: [], exploreSteps: null } }).eq("id", campaignId)
+	})
+
+	test("only the DM's biomes; the journey ends after the DM's number of steps", async () => {
+		await service.from("campaigns").update({ settings: { ...settings, explore: true, exploreBiomes: ["forest", "grassland"], exploreSteps: 2 } }).eq("id", campaignId)
+		expect((await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "cave", _paths: one("nothing") })).error?.message).toMatch(/hasn't opened that area/)
+		const x = (await ash.rpc("expedition_start", { _trainer: ashTrainer, _biome: "forest", _paths: one("nothing", { speciesId: "caterpie", clue: 0 }) })).data as string
+		expect((await ash.from("campaign_expeditions").select("max_steps").eq("id", x).single()).data!.max_steps).toBe(2)
+		// step 1: an empty path, but close to a Caterpie — the trail is kept on the event
+		expect((await ash.rpc("expedition_go", { _expedition: x, _dir: "left", _event: { kind: "nothing", title: "Nothing here… but something is close by." } })).error).toBeNull()
+		expect((await ash.from("campaign_expeditions").select("event").eq("id", x).single()).data!.event).toMatchObject({ kind: "nothing", speciesId: "caterpie", clue: 0 })
+		await ash.rpc("expedition_next", { _expedition: x, _paths: one("wild", { speciesId: "caterpie", clue: 1 }) })
+		// step 2: found it; it drops an item when beaten
+		const r = await ash.rpc("expedition_go", { _expedition: x, _dir: "left", _event: { kind: "wild", title: "Wild Caterpie appeared!", drops: [{ index: 0, itemId: "oran-berry", quantity: 2 }, { index: 5, itemId: "potion" }] }, _pokemon: [mon()] })
+		const id = (r.data as { encounter: string }).encounter
+		const ev = (await ash.from("campaign_expeditions").select("event").eq("id", x).single()).data!.event
+		expect(ev.drops).toHaveLength(1) // the bad index is ignored
+		const foe = ev.drops[0].pokemonId
+		await ash.rpc("switch_pokemon", { _encounter: id, _trainer: ashTrainer, _pokemon: ashMon })
+		const berries = async () => (await service.from("campaign_inventory").select("quantity").eq("trainer_id", ashTrainer).eq("item_id", "oran-berry").maybeSingle()).data?.quantity ?? 0
+		const before = await berries()
+		await ash.rpc("encounter_damage", { _encounter: id, _target: foe, _amount: 99 })
+		const end = (await ash.rpc("auto_end", { _encounter: id })).data
+		expect(end.drops).toEqual([expect.objectContaining({ itemId: "oran-berry", quantity: 2, trainer: "Ash", from: "Caterpie" })])
+		expect(await berries()).toBe(before + 2)
+		expect((await enc2(id)).log.some((l: string) => /Caterpie dropped 2× Oran Berry! Ash picked it up\./.test(l))).toBe(true)
+		// that was the last step: moving on ends the journey
+		expect((await ash.rpc("expedition_next", { _expedition: x, _paths: one("wild") })).error).toBeNull()
+		const done = (await ash.from("campaign_expeditions").select("status, event").eq("id", x).single()).data!
+		expect(done).toMatchObject({ status: "ended", event: { kind: "end", steps: 2 } })
+	})
+
+	const enc2 = async (id: string) => (await service.from("campaign_encounters").select("*").eq("id", id).single()).data!
+})
+
+describe("held (stolen) Pokémon", () => {
+	let grunt: string, mon2: string
+	beforeAll(async () => {
+		grunt = (await dm.from("campaign_trainers").insert({ campaign_id: campaignId, owner_id: null, name: "Rocket Grunt" }).select().single()).data!.id
+		mon2 = (await service.from("campaign_pokemon").insert(pokemonRow(mistyTrainer, { species_id: "psyduck", location: "box", box: 0, slot: 3 })).select().single()).data!.id
+	})
+
+	test("the DM takes a Pokémon: gone from the player, kept with its original trainer, given back later", async () => {
+		expect((await misty.rpc("hold_pokemon", { _pokemon: mon2, _holder: grunt, _note: "x" })).error).not.toBeNull()
+		expect((await dm.rpc("hold_pokemon", { _pokemon: mon2, _holder: ashTrainer, _note: "x" })).error?.message).toMatch(/one of your NPCs/)
+		expect((await dm.rpc("hold_pokemon", { _pokemon: mon2, _holder: grunt, _note: "Stolen by Team Rocket" })).error).toBeNull()
+		expect((await misty.from("campaign_pokemon").select("id").eq("id", mon2)).data).toHaveLength(0)
+		const row = (await service.from("campaign_pokemon").select("trainer_id, held_from, held_note, location").eq("id", mon2).single()).data!
+		expect(row).toEqual({ trainer_id: grunt, held_from: mistyTrainer, held_note: "Stolen by Team Rocket", location: "box" })
+		expect((await dm.rpc("hold_pokemon", { _pokemon: mon2, _holder: null })).error?.message).toMatch(/already being held/)
+		expect((await dm.rpc("hold_pokemon", { _pokemon: (await service.from("campaign_pokemon").insert(pokemonRow(grunt, { location: "box", slot: 9 })).select().single()).data!.id })).error?.message).toMatch(/player trainers/)
+		// deleting the NPC holder doesn't delete the Pokémon; Clean Up doesn't touch it
+		await dm.from("campaign_trainers").delete().eq("id", grunt)
+		expect((await service.from("campaign_pokemon").select("trainer_id, location, held_from").eq("id", mon2).single()).data).toEqual({ trainer_id: null, location: "none", held_from: mistyTrainer })
+		await dm.rpc("cleanup_generated_pokemon", { _campaign: campaignId })
+		expect((await service.from("campaign_pokemon").select("id").eq("id", mon2)).data).toHaveLength(1)
+		// give it back
+		expect((await misty.rpc("release_pokemon", { _pokemon: mon2 })).error).not.toBeNull()
+		const where = (await dm.rpc("release_pokemon", { _pokemon: mon2 })).data
+		expect(["party", "box"]).toContain(where)
+		expect((await misty.from("campaign_pokemon").select("held_from, held_note").eq("id", mon2).single()).data).toEqual({ held_from: null, held_note: null })
+	})
+})

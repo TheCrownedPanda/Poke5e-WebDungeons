@@ -8,6 +8,7 @@
 	import { popup } from "../popup.svelte"
 	import { canLevelUp, expNeeded } from "../levelup"
 	import LevelUpDialog from "./LevelUpDialog.svelte"
+	import { campaignDb as db, friendlyError } from "../supabase"
 
 	let { pokemonId, onclose }: { pokemonId: string, onclose: () => void } = $props()
 
@@ -21,6 +22,22 @@
 	let milestoneCap = $state<number | null>(null)
 	$effect(() => { void game.pokemonMilestoneCap().then((c) => milestoneCap = c) })
 	const milestoneReady = (lv: number) => milestoneCap != null && lv + 1 <= milestoneCap
+	// DM: take this Pokémon away from its player (stolen / confiscated) — see HeldPokemon.svelte
+	let taking = $state(false)
+	let holder = $state("")
+	let takeNote = $state("")
+	let takeError = $state<string | null>(null)
+	let npcs = $derived(game.trainers.filter((t) => !t.owner_id))
+	let playersMon = $derived(game.isDm && !!game.trainerRow?.owner_id)
+	const takeAway = async () => {
+		const { error } = await db.rpc("hold_pokemon", { _pokemon: pokemonId, _holder: holder || null, _note: takeNote })
+		if (error) { takeError = friendlyError(error); return }
+		game.notify(`${p ? game.pokemonName(p) : "The Pokémon"} was taken away${holder ? ` by ${npcs.find((n) => n.id === holder)?.name}` : ""}.`)
+		window.dispatchEvent(new Event("held-pokemon-changed"))
+		taking = false
+		dialog.close()
+		await game.refresh()
+	}
 	let editingMoves = $state(false)
 	let draftMoves = $state<string[]>([])
 	let movesError = $state<string | null>(null)
@@ -163,7 +180,22 @@
 				<button class="btn sky" onclick={() => { game.move(p!.id, { area: "party" }); dialog.close() }}>Add to party</button>
 			{/if}
 			<button class="btn ghost" onclick={() => popup.open({ kind: "species", id: species!.id })}>Pokédex entry</button>
+			{#if playersMon}<button class="btn ghost" onclick={() => { taking = !taking; takeError = null }}>🔒 Take away</button>{/if}
 		</footer>
+		{#if taking}
+			<form class="take" onsubmit={(e) => { e.preventDefault(); takeAway() }}>
+				<p><b>Take {game.pokemonName(p)} from {game.trainer?.name}?</b> It leaves their party / PC and they can't see it until you give it back (Console → Campaign → Held Pokémon). It remembers its original trainer.</p>
+				<label>Who has it now?
+					<select bind:value={holder}>
+						<option value="">Nobody (locked away)</option>
+						{#each npcs as n (n.id)}<option value={n.id}>{n.name}</option>{/each}
+					</select>
+				</label>
+				<label>Note (optional) <input bind:value={takeNote} maxlength="120" placeholder="Stolen by Team Rocket in Cerulean" /></label>
+				{#if takeError}<p class="err">{takeError}</p>{/if}
+				<div class="pair"><button type="button" class="btn ghost" onclick={() => taking = false}>Cancel</button><button class="btn red">🔒 Take it</button></div>
+			</form>
+		{/if}
 	{/if}
 </dialog>
 
@@ -256,5 +288,9 @@
 	.linkish { all: unset; cursor: pointer; color: inherit; text-decoration: underline dotted; }
 	.linkish:focus-visible { outline: 2px solid var(--g-gold); }
 	footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-top: 2px solid var(--g-edge); }
+	.take { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; font-size: 14px; }
+	.take label { display: flex; flex-direction: column; gap: 4px; }
+	.take .err { color: var(--g-red); margin: 0; }
+	.take .pair { display: flex; gap: 8px; justify-content: flex-end; }
 	footer .btn { flex: 1; text-align: center; text-decoration: none; display: grid; place-items: center; }
 </style>

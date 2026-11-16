@@ -27,7 +27,7 @@
 	const ARROW: Record<Dir, string> = { left: "⬅", forward: "⬆", right: "➡" }
 
 	const setOff = async () => {
-		const pick = biome || (() => { const b = game.data?.biomes ?? []; return b.length ? b[Math.floor(Math.random() * b.length)].id : "" })()
+		const pick = biome || (() => { const b = explore.biomes; return b.length ? b[Math.floor(Math.random() * b.length)].id : "" })()
 		await explore.start(pick)
 	}
 	const headHome = async () => {
@@ -47,7 +47,9 @@
 <div class="panel explore">
 	<h2 class="panel-title">Explore</h2>
 	{#if !x}
-		{#if explore.lastEnded}
+		{#if explore.lastEnded?.event?.kind === "end"}
+			<p class="note">🏁 Your last journey is complete ({explore.lastEnded.event.steps ?? explore.lastEnded.step} steps). Ready for another?</p>
+		{:else if explore.lastEnded}
 			<p class="note bad">You blacked out on your last expedition and hurried back to a Pokémon Center. Your Pokémon are healed.</p>
 		{/if}
 		{#if !explore.enabled}
@@ -57,12 +59,13 @@
 			<div class="start">
 				<label>Where to?
 					<select bind:value={biome}>
-						<option value="">🎲 Anywhere</option>
-						{#each game.data?.biomes ?? [] as b (b.id)}<option value={b.id}>{BIOME_EMOJI[b.id] ?? "🌿"} {b.name}</option>{/each}
+						<option value="">🎲 {explore.biomes.length < (game.data?.biomes.length ?? 0) ? "Any of these" : "Anywhere"}</option>
+						{#each explore.biomes as b (b.id)}<option value={b.id}>{BIOME_EMOJI[b.id] ?? "🌿"} {b.name}</option>{/each}
 					</select>
 				</label>
 				<button class="btn red" disabled={explore.busy || !healthy} onclick={setOff}>🧭 Set off</button>
 			</div>
+			{#if game.settings.exploreSteps}<p class="hint">Journeys last {game.settings.exploreSteps} steps.</p>{/if}
 			{#if !healthy}<p class="hint">You need a healthy Pokémon in your party first.</p>{/if}
 			{#if explore.joinable.length}
 				<ul class="list">
@@ -75,7 +78,7 @@
 		{/if}
 	{:else}
 		<div class="scene" data-biome={x.biome}>
-			<p class="px where">{BIOME_EMOJI[x.biome] ?? "🌿"} {biomeName(x.biome)} · step {x.step}</p>
+			<p class="px where">{BIOME_EMOJI[x.biome] ?? "🌿"} {biomeName(x.biome)} · step {x.step}{x.max_steps ? ` of ${x.max_steps}` : ""}</p>
 			{#if !ev}
 				<div class="paths">
 					{#each x.paths as p (p.dir)}
@@ -118,10 +121,16 @@
 					<button class="btn red" onclick={() => battle.open(x!.encounter_id)}>⚔ To the battle!</button>
 				{:else if ev.result}
 					<p class="note" class:bad={ev.result.outcome === "lost"}>{ev.result.outcome === "won" ? `Victory! Each Pokémon that fought got ${ev.result.xpEach} XP${ev.result.money ? ` and you got ₽${ev.result.money}` : ""}.` : ev.result.outcome === "ran" ? "You got away safely." : "You blacked out…"}</p>
+					{#each ev.result.drops ?? [] as d, i (i)}
+						<p class="note drop">{#if itemSprite(d.itemId)}<img src={itemSprite(d.itemId)} alt="" width="20" height="20" />{/if} The {d.from} dropped {d.quantity > 1 ? `${d.quantity}× ` : "a "}{itemName(d.itemId)}! {d.trainer} picked it up.</p>
+					{/each}
 					<button class="btn mint" disabled={explore.busy} onclick={() => explore.next()}>Keep going ▶</button>
 				{:else}
 					<button class="btn mint" disabled={explore.busy} onclick={() => explore.next()}>Keep going ▶</button>
 				{/if}
+			{:else if ev.kind === "nothing"}
+				<p class="hint">{ev.speciesId ? "Keep your eyes open: one of the next paths might lead to it." : "On you go."}</p>
+				<button class="btn mint" disabled={explore.busy} onclick={() => explore.next()}>Keep going ▶</button>
 			{:else if ev.kind === "center"}
 				{#if ev.done?.healed}<p class="note">Your Pokémon are fighting fit! (HP, status and PP restored.)</p>
 				{:else}<button class="btn sky" disabled={explore.busy} onclick={() => explore.heal()}>💗 Heal everyone's Pokémon</button>{/if}
@@ -176,6 +185,7 @@
 	.hint { margin: 10px 12px 0; color: var(--g-muted); font-size: 13px; }
 	.note { margin: 10px 12px 0; font-size: 14px; color: var(--g-mint); }
 	.note.bad { color: var(--g-red); }
+	.note.drop { display: flex; align-items: center; gap: 6px; color: var(--g-gold); }
 	.err { margin: 8px 12px 0; color: var(--g-red); font-size: 13px; }
 	.start { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 10px 12px; }
 	.start label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; flex: 1; min-width: 160px; }

@@ -3,7 +3,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ItemData, MoveData, SpeciesData } from "../gameData"
 import { attackCount, chooseFoeAction, halfOnSave, resolveMove, rollExpr, type Fighter } from "../tools/autoBattle"
-import { avgPartyLevel, budgetFor, rollFind, rollPaths, rollShop, rollTrades, rollTrainer, rollWild, type PartyMember } from "../tools/explore"
+import { avgPartyLevel, budgetFor, clueHint, rollDrops, rollFind, rollPaths, rollShop, rollTrades, rollTrainer, rollWild, WEIGHTS, type PartyMember } from "../tools/explore"
 import { experienceAwarded } from "../tools/generator"
 
 const root = path.resolve(__dirname, "../../../..")
@@ -13,6 +13,10 @@ const moves = new Map((read("moves.json").moves as MoveData[]).map((m) => [m.id,
 const rawItems = read("items.json")
 const items = new Map(((Array.isArray(rawItems) ? rawItems : rawItems.items) as ItemData[]).map((i) => [i.id, i]))
 const mv = (id: string) => moves.get(id)!
+const companion = read("companion-items.json")
+const folders = companion.folders ?? []
+const appItems = new Map((companion.items as ItemData[]).map((i) => [i.id, i]))
+const sp = (id: string) => species.find((s) => s.id === id)!
 
 /** seeded RNG (mulberry32) */
 const seeded = (seed: number) => () => {
@@ -137,5 +141,50 @@ describe("explore rolls", () => {
 			shinies += rollTrades(species, [member(3, [4])], "", seeded(i)).filter((p) => p.shiny).length
 		}
 		expect(shinies).toBeLessThan(5)
+	})
+	it("traders are rare and many paths lead nowhere", () => {
+		const w = Object.fromEntries(WEIGHTS)
+		expect(w.trader).toBeLessThan(w.shop)
+		expect(w.nothing).toBeGreaterThan(w.trainer)
+	})
+	it("clues get clearer: a sound, then size and colour, then what it is, then up close", () => {
+		const cat = sp("caterpie")
+		expect(clueHint(cat, 0, false, always(0.1))).toMatch(/buzzing/)
+		expect(clueHint(cat, 0, false, always(0.9))).toMatch(/rustling in the grass/)
+		expect(clueHint(cat, 1)).toBe("You see a tiny, green creature moving.")
+		expect(clueHint(cat, 2)).toBe("It looks like some kind of worm…")
+		expect(clueHint(cat, 3, true)).toBe("It's a Caterpie!")
+		expect(clueHint(cat, 3, false)).toMatch(/^Up close: If you touch the feeler/)
+	})
+	it("on a trail, one path follows it with the next clue, and it is found by the fourth clue", () => {
+		const opts = { species: (id: string) => sp(id), lead: () => sp("pidgey"), known: () => false }
+		for (let i = 0; i < 100; i++) {
+			const p = rollPaths(3, seeded(i), { ...opts, trail: { speciesId: "caterpie", clue: 1 } })
+			const t = p.filter((x) => x.speciesId === "caterpie")
+			expect(t).toHaveLength(1)
+			expect(t[0].clue).toBe(2)
+			expect(t[0].hint).toBe("It looks like some kind of worm…")
+			expect(["wild", "nothing"]).toContain(t[0].kind)
+			const last = rollPaths(3, seeded(i), { ...opts, trail: { speciesId: "caterpie", clue: 2 } }).find((x) => x.speciesId === "caterpie")!
+			expect(last).toMatchObject({ kind: "wild", clue: 3 })
+		}
+		// fresh wild paths name their Pokémon (for the hint); some are only the start of a trail
+		const fresh = Array.from({ length: 200 }, (_, i) => rollPaths(3, seeded(i), opts)).flat().filter((x) => x.speciesId === "pidgey")
+		expect(fresh.some((x) => x.kind === "wild")).toBe(true)
+		expect(fresh.some((x) => x.kind === "nothing")).toBe(true)
+		fresh.forEach((x) => expect(x.clue).toBe(0))
+	})
+	it("a trail's Pokémon leads the wild encounter", () => {
+		const mons = rollWild(species, [member(3, [4])], "forest", 1, seeded(2), 100, sp("caterpie"))
+		expect(mons[0].speciesId).toBe("caterpie")
+	})
+	it("drops fit the biome or the Pokémon (about 2 in 5 drop something)", () => {
+		const mons = Array.from({ length: 300 }, () => ({ speciesId: "psyduck" }))
+		const drops = rollDrops(mons, (id) => sp(id), appItems, folders, "lake", seeded(9))
+		expect(drops.length).toBeGreaterThan(80)
+		expect(drops.length).toBeLessThan(160)
+		drops.forEach((d) => { const it = appItems.get(d.itemId)!; expect(it).toBeTruthy(); expect(it.move).toBeFalsy(); expect([1, 2]).toContain(d.quantity) })
+		const names = new Set(drops.map((d) => appItems.get(d.itemId)!.name))
+		expect([...names].some((n) => /water|aqua|splash|shell|dive|net|lure|scale/i.test(n))).toBe(true)
 	})
 })
