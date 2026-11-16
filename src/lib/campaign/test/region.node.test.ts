@@ -12,14 +12,19 @@ describe("region generator", () => {
 		expect(c.tiles).not.toBe(a.tiles)
 	})
 
-	for (const size of ["compact", "full"] as const) {
+	for (const size of ["compact", "full", "grand"] as const) {
 		it(`${size}: every town is reachable on foot from the home town, with the right buildings`, () => {
-			for (const seed of ["one", "two", "three", "four", "five", "six"]) {
+			for (const seed of (size === "grand" ? ["one", "two", "three"] : ["one", "two", "three", "four", "five", "six"])) {
 				const r = generateRegion({ seed, size })
 				const spec = REGION_SIZES[size]
 				expect(r.tiles).toHaveLength(spec.width * spec.height)
 				expect(r.towns).toHaveLength(spec.towns)
-				expect(r.routes).toHaveLength(spec.towns - 1)
+				// the main road plus side routes that make loops
+				expect(r.routes.filter((x) => !x.side)).toHaveLength(spec.towns - 1)
+				expect(r.routes.filter((x) => x.side).length).toBeGreaterThan(0)
+				expect(r.towns.filter((t) => t.gym)).toHaveLength(spec.gyms)
+				expect(r.towns.some((t) => t.kind === "city") && r.towns.some((t) => t.kind === "village")).toBe(true)
+				expect(r.towns.filter((t) => t.kind === "village" && t.gym)).toHaveLength(0)
 				const home = r.towns[0]
 				const seen = reachable(r, home.x, home.y + home.h - 1)
 				for (const t of r.towns) {
@@ -34,15 +39,26 @@ describe("region generator", () => {
 					expect(inTown("L")).toBe(t.league)
 				}
 				expect(r.towns[0].gym).toBe(false)
-				expect(r.towns.filter((t) => t.league)).toHaveLength(size === "full" ? 1 : 0)
+				expect(r.towns.filter((t) => t.league)).toHaveLength(spec.league ? 1 : 0)
+				// a busy map: several kinds of terrain
+				const kinds = new Set(r.tiles)
+				for (const code of ["W", "T", "F", "M", "P", "O"]) expect(kinds.has(code), `${seed}: has ${code}`).toBe(true)
+				expect(["I", "D", "Q", "V"].filter((c) => kinds.has(c)).length, `${seed}: climate biomes`).toBeGreaterThanOrEqual(2)
 				// encounter zones: known biomes, levels rising along the way
 				for (const route of r.routes) expect(biomeIds.has(route.biome), route.biome).toBe(true)
-				const mins = r.routes.map((x) => x.minLevel)
+				const mins = r.routes.filter((x) => !x.side).map((x) => x.minLevel)
 				expect([...mins].sort((p, q) => p - q)).toEqual(mins)
 				expect(new Set(r.towns.map((t) => t.name)).size).toBe(r.towns.length)
 			}
 		})
 	}
+
+	it("never names a place after one from the official games", () => {
+		const banned = ["dewford", "slateport", "saffron"]
+		for (let i = 0; i < 60; i++) for (const t of generateRegion({ seed: `names-${i}`, size: "grand" }).towns) {
+			expect(banned.some((b) => t.name.toLowerCase().startsWith(b)), t.name).toBe(false)
+		}
+	})
 
 	it("finds the zone (town or route) for a tile", () => {
 		const r = generateRegion({ seed: "zones" })
@@ -78,11 +94,13 @@ describe("region editing", () => {
 		expect(count(filled.tiles, "R")).toBeGreaterThan(0) // other towns keep their paving
 	})
 	it("moves a town with its buildings; the old spot becomes grass", () => {
-		const t = base.towns[1]
+		const t = base.towns.find((x) => x.gym)!
+		const gymTiles = count(base.tiles, "Y", base, t)
 		const moved = moveTown(base, t.id, 30, 30)
 		const nt = moved.towns.find((x) => x.id === t.id)!
 		expect(count(moved.tiles, "N", moved, nt)).toBe(4)
-		expect(count(moved.tiles, "Y", moved, nt)).toBe(9)
+		expect(gymTiles).toBeGreaterThanOrEqual(9)
+		expect(count(moved.tiles, "Y", moved, nt)).toBe(gymTiles)
 		expect(Math.abs(nt.x + Math.floor(nt.w / 2) - 30) + Math.abs(nt.y + Math.floor(nt.h / 2) - 30)).toBeLessThanOrEqual(1)
 	})
 	it("adds, removes and re-lays towns", () => {

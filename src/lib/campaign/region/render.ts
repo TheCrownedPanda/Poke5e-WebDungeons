@@ -14,7 +14,12 @@ const C = {
 	plank: "#a87a48", plankDark: "#7d5932",
 	pave: "#cfc6b4", paveDark: "#b5ab97",
 	wall: "#efe7d6", wallDark: "#c9bfa9", door: "#5b3d27",
-	roofHouse: ["#c8553d", "#3d7cc8", "#5aa05a", "#b0569e"], roofCenter: "#e04848", roofGym: "#6b5bd6", roofLeague: "#d9a521",
+	roofHouse: ["#c8553d", "#3d7cc8", "#5aa05a", "#b0569e"], roofCenter: "#e04848", roofGym: "#6b5bd6", roofLeague: "#d9a521", roofMart: "#3f8fd9",
+	flowerRed: "#e8566b", flowerYellow: "#f2d54a", flowerWhite: "#fbf6ec",
+	snow: "#eef3fa", snowShade: "#cfdcec", pine: "#2f6b55", pineDark: "#1f4a3b", pineSnow: "#f4f8fc",
+	desert: "#e9c27a", desertDark: "#d4a85e", cactus: "#4f9a52", cactusDark: "#357a3a",
+	swamp: "#5d7a45", swampDark: "#46602f", swampWater: "#4f7e78",
+	lava: "#e2531f", lavaLight: "#ffb13b", lavaDark: "#a8300f",
 }
 
 /** small deterministic hash for per-tile variation */
@@ -41,6 +46,42 @@ export function drawTile(g: CanvasRenderingContext2D, r: Region, x: number, y: n
 	const rect = (c: string, ax: number, ay: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(px + ax * u, py + ay * u, w * u, h * u) }
 	const v = hash(x, y)
 	switch (t) {
+	case "O":
+		rect(C.grass, 0, 0, 8, 8)
+		for (const [fx, fy, c] of [[1, 1, C.flowerRed], [5, 2, C.flowerYellow], [2, 5, C.flowerWhite], [6, 6, C.flowerRed]] as const) {
+			rect(v < 0.5 ? c : c === C.flowerRed ? C.flowerYellow : C.flowerRed, fx, fy, 1, 1); rect(C.grassDark, fx, fy + 1, 1, 1)
+		}
+		break
+	case "I":
+		rect(C.snow, 0, 0, 8, 8)
+		if (v < 0.5) rect(C.snowShade, Math.floor(v * 14) % 6, Math.floor(v * 29) % 7, 2, 1)
+		break
+	case "J":
+		rect(C.snow, 0, 0, 8, 8)
+		rect(C.pineDark, 2, 1, 4, 6); rect(C.pine, 3, 0, 2, 2); rect(C.pine, 2, 2, 4, 2); rect(C.pine, 1, 4, 6, 2)
+		rect(C.pineSnow, 3, 0, 2, 1); rect(C.pineSnow, 2, 2, 2, 1); rect(C.pineSnow, 1, 4, 2, 1)
+		rect(C.trunk, 3, 6, 2, 2)
+		break
+	case "D":
+		rect(C.desert, 0, 0, 8, 8)
+		if ((x * 3 + y) % 4 === 0) rect(C.desertDark, 1, 3, 4, 1)
+		if (v > 0.6) rect(C.desertDark, Math.floor(v * 17) % 7, Math.floor(v * 41) % 7, 1, 1)
+		break
+	case "X":
+		rect(C.desert, 0, 0, 8, 8)
+		rect(C.cactusDark, 3, 1, 2, 7); rect(C.cactus, 3, 1, 1, 6)
+		rect(C.cactusDark, 1, 3, 2, 1); rect(C.cactusDark, 1, 2, 1, 2); rect(C.cactusDark, 5, 4, 2, 1); rect(C.cactusDark, 6, 3, 1, 2)
+		break
+	case "Q":
+		rect(C.swamp, 0, 0, 8, 8)
+		rect(C.swampWater, 1 + Math.floor(v * 3), 4, 4, 2)
+		rect(C.swampDark, 1, 1, 1, 2); rect(C.swampDark, 5, 1, 1, 3); rect(C.swampDark, 6, 5, 1, 2)
+		break
+	case "V":
+		rect(C.lava, 0, 0, 8, 8)
+		rect(C.lavaLight, 1 + Math.floor(v * 4), 2, 3, 1); rect(C.lavaDark, 2, 6, 4, 1)
+		if (v > 0.5) rect(C.lavaLight, 5, 4, 2, 1)
+		break
 	case "G":
 		rect(C.grass, 0, 0, 8, 8)
 		if (v < 0.5) rect(C.grassLight, Math.floor(v * 14), Math.floor(v * 31) % 7, 1, 1)
@@ -86,9 +127,9 @@ export function drawTile(g: CanvasRenderingContext2D, r: Region, x: number, y: n
 		rect(C.pave, 0, 0, 8, 8)
 		rect(C.paveDark, 0, 7, 8, 1); rect(C.paveDark, 7, 0, 1, 8)
 		break
-	case "H": case "N": case "Y": case "L": {
+	case "H": case "N": case "A": case "Y": case "L": {
 		const b = buildingPart(r, x, y, t)
-		const roof = t === "N" ? C.roofCenter : t === "Y" ? C.roofGym : t === "L" ? C.roofLeague : C.roofHouse[Math.floor(hash(b.ox, b.oy) * 4)]
+		const roof = t === "N" ? C.roofCenter : t === "A" ? C.roofMart : t === "Y" ? C.roofGym : t === "L" ? C.roofLeague : C.roofHouse[Math.floor(hash(b.ox, b.oy) * 4)]
 		const roofRows = Math.ceil(b.h / 2) // top half roof, bottom half wall
 		if (b.dy < roofRows) {
 			rect(roof, 0, 0, 8, 8)
@@ -99,6 +140,7 @@ export function drawTile(g: CanvasRenderingContext2D, r: Region, x: number, y: n
 				if (t === "N") { rect("#fff", 3, 2, 2, 4); rect("#fff", 2, 3, 4, 2) }
 				if (t === "Y") { rect("#fff", 2, 2, 4, 4); rect(roof, 3, 3, 2, 2) }
 				if (t === "L") { rect("#fff", 3, 1, 2, 5); rect("#fff", 1, 3, 6, 1) }
+				if (t === "A") { rect("#fff", 1, 2, 6, 1); rect("#fff", 1, 4, 6, 1) }
 			}
 		} else {
 			rect(C.wall, 0, 0, 8, 8)
