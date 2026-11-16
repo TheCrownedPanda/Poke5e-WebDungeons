@@ -55,6 +55,8 @@ class WorldState {
 	campaignId = $state<string | null>(null)
 	regionId = $state<string | null>(null)
 	encounterRate = $state(10)
+	/** players only see the World when the DM has switched it on */
+	enabled = $state(false)
 	region = $state<Region | null>(null)
 	/** area maps of the active region, by town / route id */
 	areas = $state<Record<string, AreaMap>>({})
@@ -102,8 +104,9 @@ class WorldState {
 	async reload() {
 		const id = this.campaignId
 		if (!id) return
-		const { data: st } = await db.from("campaign_world_state").select("region_id, encounter_rate").eq("campaign_id", id).maybeSingle()
+		const { data: st } = await db.from("campaign_world_state").select("region_id, encounter_rate, enabled").eq("campaign_id", id).maybeSingle()
 		if (this.campaignId !== id) return
+		this.enabled = !!st?.enabled
 		this.regionId = (st?.region_id as string | null) ?? null
 		this.encounterRate = (st?.encounter_rate as number | undefined) ?? 10
 		if (!this.regionId) { this.region = null; this.areas = {}; this.positions = []; this.loadedRegion = null; return }
@@ -265,6 +268,14 @@ class WorldState {
 		if (!this.campaignId) return "No campaign."
 		const { error } = await db.from("campaign_world_state").upsert({ campaign_id: this.campaignId, region_id: regionId, encounter_rate: this.encounterRate, updated_at: new Date().toISOString() })
 		this.loadedRegion = null
+		await this.reload()
+		return error ? friendlyError(error) : null
+	}
+	/** DM: let players into the World (off = hidden from them, and everyone is taken out) */
+	async setEnabled(on: boolean) {
+		if (!this.campaignId) return "No campaign."
+		this.enabled = on
+		const { error } = await db.from("campaign_world_state").upsert({ campaign_id: this.campaignId, region_id: this.regionId, encounter_rate: this.encounterRate, enabled: on, updated_at: new Date().toISOString() })
 		await this.reload()
 		return error ? friendlyError(error) : null
 	}

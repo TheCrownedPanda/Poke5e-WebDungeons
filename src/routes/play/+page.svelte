@@ -51,6 +51,10 @@
 	$effect(() => {
 		if (s.currentId) void world.watch(s.currentId)
 	})
+	// the DM switching the World off closes it for players
+	$effect(() => {
+		if (worldOpen && !s.isDm && !(world.enabled && world.region)) worldOpen = false
+	})
 	// a battle that starts while walking (wild Pokémon) takes over the screen
 	$effect(() => {
 		const me = game.trainer?.id
@@ -105,7 +109,7 @@
 			{/if}
 			{#if s.current && game.data}
 				<button class="pill mapbtn" class:new={!!maps.currentId} onclick={() => mapOpen = true} aria-label="Open the map">🗺 Map</button>
-				{#if world.region || s.isDm}<button class="pill mapbtn" class:new={!!world.region} onclick={() => worldOpen = true} aria-label="Open the world">🧭 World</button>{/if}
+				{#if s.isDm || (world.enabled && world.region)}<button class="pill mapbtn" class:new={!!world.region && world.enabled} onclick={() => worldOpen = true} aria-label="Open the world">🧭 World</button>{/if}
 			{/if}
 			{#if game.trainer && s.current}
 				<span class="pill gold">₽{game.trainer.money.toLocaleString()}</span>

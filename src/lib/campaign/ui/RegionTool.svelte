@@ -227,6 +227,8 @@
 		</div>
 		{#if msg}<p class="msg">{msg}</p>{/if}
 		<div class="live">
+			<label class="switch"><input type="checkbox" checked={world.enabled} onchange={async (ev) => { const on = ev.currentTarget.checked; if (!on && !confirm("Hide the World from players? Anyone walking around is taken out of it.")) { ev.currentTarget.checked = true; return } msg = await world.setEnabled(on) ?? (on ? "Players can now see 🧭 World." : "The World is hidden from players.") }} />
+				<b>Players can use the World</b> <small>{world.enabled ? "(on: players see 🧭 World)" : "(off: hidden from players)"}</small></label>
 			{#if world.regionId}
 				<span>🧭 Open for players: <b>{saved.find((x) => x.id === world.regionId)?.name ?? world.region?.name ?? "a region"}</b></span>
 				<label>Wild Pokémon chance per step in grass / caves / swamp
@@ -237,7 +239,7 @@
 				<span class="hint">No region is open for players. Save one, then open it.</span>
 			{/if}
 			{#if savedId && savedId !== world.regionId}
-				<button class="btn gold sm" disabled={dirty} title={dirty ? "Save your changes first" : ""} onclick={async () => { msg = await world.setActive(savedId) ?? "Players can now open 🧭 World." }}>🧭 Open this region for players</button>
+				<button class="btn gold sm" disabled={dirty} title={dirty ? "Save your changes first" : ""} onclick={async () => { msg = await world.setActive(savedId) ?? (world.enabled ? "Players can now open 🧭 World." : "Opened. Tick \"Players can use the World\" when you want them to see it.") }}>🧭 Open this region for players</button>
 			{/if}
 		</div>
 		{#if saved.length}
@@ -354,6 +356,8 @@
 	.msg { margin: 8px 0 0; color: var(--g-gold); }
 	.live { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; padding: 8px 10px; border: 2px dashed var(--g-edge); border-radius: 4px; }
 	.live label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--g-muted); }
+	.live .switch { color: var(--g-text); flex-basis: 100%; }
+	.live .switch small { color: var(--g-muted); }
 	.rate input { width: 60px; }
 	.saved { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 	.saved li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 2px solid var(--g-edge); border-radius: 4px; background: var(--g-panel-2); }

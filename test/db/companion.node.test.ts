@@ -1140,6 +1140,10 @@ describe("overworld (stage 3)", () => {
 		expect((await misty.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId })).error).not.toBeNull()
 		expect((await misty.rpc("world_enter", { _trainer: mistyTrainer })).error?.message).toMatch(/hasn't opened/)
 		expect((await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10 })).error).toBeNull()
+		// hidden from players until the DM switches it on
+		expect((await misty.rpc("world_enter", { _trainer: mistyTrainer })).error?.message).toMatch(/isn't open to players/)
+		expect((await misty.from("campaign_world_state").update({ enabled: true }).eq("campaign_id", campaignId).select()).data ?? []).toHaveLength(0)
+		expect((await dm.from("campaign_world_state").update({ enabled: true }).eq("campaign_id", campaignId)).error).toBeNull()
 		const pos = (await misty.rpc("world_enter", { _trainer: mistyTrainer })).data
 		expect(pos).toMatchObject({ x: 10, y: 10, region_id: regionId })
 		expect((await misty.rpc("world_enter", { _trainer: ashTrainer })).error).not.toBeNull()
@@ -1169,6 +1173,10 @@ describe("overworld (stage 3)", () => {
 		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error?.message).toMatch(/in a battle/)
 		await dm.from("campaign_encounters").update({ status: "ended" }).eq("id", id)
 		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 10, _facing: "up" })).error).toBeNull()
+		// switching the World off takes everyone out and stops walking
+		await dm.from("campaign_world_state").update({ enabled: false }).eq("campaign_id", campaignId)
+		expect((await dm.from("campaign_world_positions").select("trainer_id").eq("campaign_id", campaignId)).data).toHaveLength(0)
+		expect((await misty.rpc("world_move", { _trainer: mistyTrainer, _x: 10, _y: 11, _facing: "down" })).error).not.toBeNull()
 		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: null })
 	})
 })
@@ -1198,7 +1206,7 @@ describe("overworld area maps", () => {
 				exits: [{ x: 0, y: 4, to: "town-0", arrive: { x: 1, y: 4 } }], spawn: { x: 1, y: 4 }, wild: true },
 		])
 		expect(ins.error).toBeNull()
-		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10 })
+		await dm.from("campaign_world_state").upsert({ campaign_id: campaignId, region_id: regionId, encounter_rate: 10, enabled: true })
 		await misty.rpc("world_enter", { _trainer: mistyTrainer })
 	})
 
