@@ -163,22 +163,7 @@ export function generateRegion(opts: { seed: string, size?: RegionSize, name?: s
 		const x = Math.max(2, Math.min(W - w - 2, c.x - Math.floor(w / 2))), y = Math.max(2, Math.min(H - h - 2, c.y - Math.floor(h / 2)))
 		return { id: `town-${i}`, name: league ? `${names[i].replace(/(ford|wick|haven|dale|port|vale|brook|stead|field|crest|moor|bury|glen|mere)$/, "")} Summit` : names[i], x, y, w, h, order: i, gym: i > 0 && !league, league }
 	})
-	for (const t of towns) stampTown(t)
-
-	function stampTown(t: Town) {
-		// clear a grass margin, pave the square, then place buildings
-		for (let y = t.y - 1; y <= t.y + t.h; y++) for (let x = t.x - 1; x <= t.x + t.w; x++) if (inside(x, y)) set(x, y, "G")
-		for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) set(x, y, "R")
-		const block = (bx: number, by: number, bw: number, bh: number, tile: Tile) => {
-			for (let y = by; y < by + bh; y++) for (let x = bx; x < bx + bw; x++) set(x, y, tile)
-		}
-		if (t.league) { block(t.x + 4, t.y + 1, 6, 4, "L"); block(t.x + 1, t.y + 7, 2, 2, "N"); return }
-		block(t.x + 1, t.y + 1, 2, 2, "N") // Pokémon Center top-left
-		block(t.x + t.w - 3, t.y + 1, 2, 2, "H")
-		block(t.x + 1, t.y + t.h - 3, 2, 2, "H")
-		if (t.gym) block(t.x + t.w - 4, t.y + t.h - 4, 3, 3, "Y")
-		else block(t.x + t.w - 3, t.y + t.h - 3, 2, 2, "H")
-	}
+	for (const t of towns) stampTown(grid, W, H, t)
 
 	// routes: cheapest path between consecutive towns (A*), carved two tiles wide
 	const townAt = new Int16Array(W * H).fill(-1)
@@ -240,6 +225,102 @@ export function generateRegion(opts: { seed: string, size?: RegionSize, name?: s
 	}
 
 	return { name: opts.name?.trim() || "New Region", seed: opts.seed, size, width: W, height: H, tiles: grid.join(""), towns, routes }
+}
+
+/** Lays a town out on the grid: grass margin, paved square, Pokémon Center, houses, and a gym or league hall. */
+export function stampTown(grid: Tile[], W: number, H: number, t: Pick<Town, "x" | "y" | "w" | "h" | "gym" | "league">) {
+	const set = (x: number, y: number, tile: Tile) => { if (x >= 0 && y >= 0 && x < W && y < H) grid[y * W + x] = tile }
+	for (let y = t.y - 1; y <= t.y + t.h; y++) for (let x = t.x - 1; x <= t.x + t.w; x++) set(x, y, "G")
+	for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) set(x, y, "R")
+	const block = (bx: number, by: number, bw: number, bh: number, tile: Tile) => {
+		for (let y = by; y < by + bh; y++) for (let x = bx; x < bx + bw; x++) set(x, y, tile)
+	}
+	if (t.league) { block(t.x + 4, t.y + 1, 6, 4, "L"); block(t.x + 1, t.y + 7, 2, 2, "N"); return }
+	block(t.x + 1, t.y + 1, 2, 2, "N") // Pokémon Center top-left
+	block(t.x + t.w - 3, t.y + 1, 2, 2, "H")
+	block(t.x + 1, t.y + t.h - 3, 2, 2, "H")
+	if (t.gym) block(t.x + t.w - 4, t.y + t.h - 4, 3, 3, "Y")
+	else block(t.x + t.w - 3, t.y + t.h - 3, 2, 2, "H")
+}
+
+// ---------------------------------------------------------------- editing (stage 2): all return a new Region
+const gridOf = (r: Region) => r.tiles.split("") as Tile[]
+const withGrid = (r: Region, grid: Tile[], patch: Partial<Region> = {}): Region => ({ ...r, ...patch, tiles: grid.join("") })
+
+/** Paints a square brush (size 1–3, centred on x, y). The outer border can't be painted walkable. */
+export function paint(r: Region, x: number, y: number, tile: Tile, brush = 1): Region {
+	const grid = gridOf(r)
+	const lo = -Math.floor((brush - 1) / 2), hi = lo + brush - 1
+	for (let dy = lo; dy <= hi; dy++) for (let dx = lo; dx <= hi; dx++) {
+		const nx = x + dx, ny = y + dy
+		if (nx < 0 || ny < 0 || nx >= r.width || ny >= r.height) continue
+		grid[ny * r.width + nx] = tile
+	}
+	return withGrid(r, grid)
+}
+
+/** Flood-fills the connected area of the same tile (4-way). */
+export function fill(r: Region, x: number, y: number, tile: Tile): Region {
+	const from = tileAt(r, x, y)
+	if (!from || from === tile) return r
+	const grid = gridOf(r)
+	const stack = [[x, y]]
+	while (stack.length) {
+		const [cx, cy] = stack.pop()!
+		if (cx < 0 || cy < 0 || cx >= r.width || cy >= r.height || grid[cy * r.width + cx] !== from) continue
+		grid[cy * r.width + cx] = tile
+		stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1])
+	}
+	return withGrid(r, grid)
+}
+
+const clampTown = (r: Region, t: Pick<Town, "w" | "h">, x: number, y: number) => ({
+	x: Math.max(2, Math.min(r.width - t.w - 2, x)), y: Math.max(2, Math.min(r.height - t.h - 2, y)),
+})
+
+/** Moves a town (its whole square, buildings included) so its centre is at (cx, cy); the old spot becomes grass. */
+export function moveTown(r: Region, id: string, cx: number, cy: number): Region {
+	const t = r.towns.find((x) => x.id === id)
+	if (!t) return r
+	const grid = gridOf(r)
+	const block: Tile[] = []
+	for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) block.push(grid[(t.y + y) * r.width + t.x + x])
+	for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) grid[y * r.width + x] = "G"
+	const { x: nx, y: ny } = clampTown(r, t, cx - Math.floor(t.w / 2), cy - Math.floor(t.h / 2))
+	for (let y = ny - 1; y <= ny + t.h; y++) for (let x = nx - 1; x <= nx + t.w; x++) grid[y * r.width + x] = "G"
+	for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) grid[(ny + y) * r.width + nx + x] = block[y * t.w + x]
+	return withGrid(r, grid, { towns: r.towns.map((x) => x.id === id ? { ...x, x: nx, y: ny } : x) })
+}
+
+/** Adds a standard town centred on (cx, cy) at the end of the order. */
+export function addTown(r: Region, cx: number, cy: number, name: string, gym = true): Region {
+	const w = 11, h = 9
+	const { x, y } = clampTown(r, { w, h }, cx - Math.floor(w / 2), cy - Math.floor(h / 2))
+	const id = `town-${Date.now().toString(36)}`
+	const town: Town = { id, name, x, y, w, h, order: r.towns.length, gym, league: false }
+	const grid = gridOf(r)
+	stampTown(grid, r.width, r.height, town)
+	return withGrid(r, grid, { towns: [...r.towns, town] })
+}
+
+/** Removes a town: its square becomes grass, routes to it stay as drawn (paths), and the order closes up. */
+export function removeTown(r: Region, id: string): Region {
+	const t = r.towns.find((x) => x.id === id)
+	if (!t) return r
+	const grid = gridOf(r)
+	for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) grid[y * r.width + x] = "G"
+	const towns = r.towns.filter((x) => x.id !== id).map((x, i) => ({ ...x, order: i }))
+	return withGrid(r, grid, { towns })
+}
+
+/** Re-lays a town's buildings (after switching its gym on or off). */
+export function setTownGym(r: Region, id: string, gym: boolean): Region {
+	const t = r.towns.find((x) => x.id === id)
+	if (!t || t.league) return r
+	const grid = gridOf(r)
+	const next = { ...t, gym }
+	stampTown(grid, r.width, r.height, next)
+	return withGrid(r, grid, { towns: r.towns.map((x) => x.id === id ? next : x) })
 }
 
 /** A* on the tile grid (4-way). Returns the path from start to goal inclusive. */

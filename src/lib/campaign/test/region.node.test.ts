@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { generateRegion, reachable, REGION_SIZES, tileAt, zoneAt } from "../region/region"
+import { addTown, fill, generateRegion, moveTown, paint, reachable, REGION_SIZES, removeTown, setTownGym, tileAt, zoneAt } from "../region/region"
 import biomes from "../../../../static/data/biomes.json"
 
 const biomeIds = new Set((biomes as { items: { id: string }[] }).items.map((b) => b.id))
@@ -51,5 +51,49 @@ describe("region generator", () => {
 		const [x, y] = r.routes[1].path[Math.floor(r.routes[1].path.length / 2)]
 		const z = zoneAt(r, x, y)
 		expect(z?.kind).toBe("route")
+	})
+})
+
+describe("region editing", () => {
+	const base = generateRegion({ seed: "edit" })
+	const count = (tiles: string, code: string, r = base, rect?: { x: number, y: number, w: number, h: number }) => {
+		let n = 0
+		for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) {
+			if (rect && (x < rect.x || y < rect.y || x >= rect.x + rect.w || y >= rect.y + rect.h)) continue
+			if (tiles[y * r.width + x] === code) n++
+		}
+		return n
+	}
+	it("paints with a brush and leaves the original untouched", () => {
+		const r1 = paint(base, 20, 20, "W", 3)
+		for (let y = 19; y <= 21; y++) for (let x = 19; x <= 21; x++) expect(tileAt(r1, x, y)).toBe("W")
+		expect(base.tiles).not.toBe(r1.tiles)
+		expect(r1.tiles).toHaveLength(base.tiles.length)
+		expect(tileAt(paint(base, 20, 20, "S", 1), 21, 20)).toBe(tileAt(base, 21, 20))
+	})
+	it("flood-fills one connected area only", () => {
+		const t = base.towns[0]
+		const filled = fill(base, t.x + 5, t.y + 4, "S") // the paved square
+		expect(count(filled.tiles, "R", filled, t)).toBe(0)
+		expect(count(filled.tiles, "R")).toBeGreaterThan(0) // other towns keep their paving
+	})
+	it("moves a town with its buildings; the old spot becomes grass", () => {
+		const t = base.towns[1]
+		const moved = moveTown(base, t.id, 30, 30)
+		const nt = moved.towns.find((x) => x.id === t.id)!
+		expect(count(moved.tiles, "N", moved, nt)).toBe(4)
+		expect(count(moved.tiles, "Y", moved, nt)).toBe(9)
+		expect(Math.abs(nt.x + Math.floor(nt.w / 2) - 30) + Math.abs(nt.y + Math.floor(nt.h / 2) - 30)).toBeLessThanOrEqual(1)
+	})
+	it("adds, removes and re-lays towns", () => {
+		const added = addTown(base, 40, 40, "Newtown")
+		const nt = added.towns.at(-1)!
+		expect(nt).toMatchObject({ name: "Newtown", gym: true, order: base.towns.length })
+		expect(count(added.tiles, "N", added, nt)).toBe(4)
+		const noGym = setTownGym(added, nt.id, false)
+		expect(count(noGym.tiles, "Y", noGym, nt)).toBe(0)
+		const removed = removeTown(noGym, nt.id)
+		expect(removed.towns.map((t) => t.order)).toEqual(base.towns.map((_, i) => i))
+		expect(count(removed.tiles, "N", removed, nt)).toBe(0)
 	})
 })
