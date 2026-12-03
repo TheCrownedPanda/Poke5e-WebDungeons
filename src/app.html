@@ -16,6 +16,22 @@
 		<link rel="manifest" href="%sveltekit.assets%/poke5e.webmanifest" />
 
 		<script>
+			// Older iPads (iOS 15 / early 16) lack these; the app calls them at runtime.
+			(function () {
+				var A = Array.prototype
+				function def(o, k, f) { if (!o[k]) Object.defineProperty(o, k, { value: f, writable: true, configurable: true }) }
+				def(A, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i] })
+				def(String.prototype, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i] })
+				def(A, "findLast", function (f, t) { for (var i = this.length - 1; i >= 0; i--) if (f.call(t, this[i], i, this)) return this[i] })
+				def(A, "findLastIndex", function (f, t) { for (var i = this.length - 1; i >= 0; i--) if (f.call(t, this[i], i, this)) return i; return -1 })
+				def(A, "toSorted", function (c) { return A.slice.call(this).sort(c) })
+				def(A, "toReversed", function () { return A.slice.call(this).reverse() })
+				def(A, "toSpliced", function () { var a = A.slice.call(this); A.splice.apply(a, arguments); return a })
+				def(A, "with", function (i, v) { var a = A.slice.call(this); a[i < 0 ? i + a.length : i] = v; return a })
+				def(Object, "hasOwn", function (o, k) { return Object.prototype.hasOwnProperty.call(o, k) })
+				def(window, "structuredClone", function (v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)) })
+			})()
+
 			function setEdition() {
 				const v = localStorage.getItem("rules-version")
 				const beta = localStorage.getItem("feature-toggle::PreviewUpdatedMoves") != null

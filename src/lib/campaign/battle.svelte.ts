@@ -53,7 +53,7 @@ export const effectiveDamage = (rolled: number, mult: number) => Math.max(0, Mat
 export const effectivenessNote = (mult: number) => mult === 0 ? "It had no effect!" : mult > 1 ? "It's super effective!" : mult < 1 ? "It's not very effective…" : ""
 /** Share of the damage dealt the user takes as recoil, read from the move's text ("a quarter of…", "half the…", "1/4"…). */
 export function recoilFraction(description: string[] | string | undefined): number {
-	const sentences = [description ?? []].flat().join(" ").split(/(?<=\.)\s+/).filter((x) => /recoil/i.test(x))
+	const sentences = [description ?? []].flat().join(" ").replace(/\.\s+/g, ".\u0000").split("\u0000").filter((x) => /recoil/i.test(x))
 	for (const t of sentences) {
 		if (/\b(half|1\/2)\b/i.test(t)) return 0.5
 		if (/\b(quarter|1\/4)\b/i.test(t)) return 0.25

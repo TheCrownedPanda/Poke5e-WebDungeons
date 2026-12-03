@@ -65,7 +65,7 @@ export function clueHint(sp: ClueSpecies, level: number, known = false, rng: Rng
 		return kind ? `It looks like some kind of ${kind.toLowerCase()}…` : `It looks like a ${type}-type Pokémon…`
 	}
 	if (known) return `It's a ${sp.name}!`
-	const detail = desc.replace(/^The [^.]*Pokémon\.\s*/i, "").split(/(?<=\.)\s+/)[0]?.replace(/\b(it|its)\b/gi, (w) => w.toLowerCase())
+	const detail = desc.replace(/^The [^.]*Pokémon\.\s*/i, "").replace(/\.\s+/g, ".\u0000").split("\u0000")[0]?.replace(/\b(it|its)\b/gi, (w) => w.toLowerCase())
 	return detail ? `Up close: ${detail.length > 130 ? detail.slice(0, 127) + "…" : detail}` : `It's a ${COLOURS[type] ?? ""} Pokémon you don't know.`
 }
 
